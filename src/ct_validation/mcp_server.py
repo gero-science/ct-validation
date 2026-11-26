@@ -72,10 +72,14 @@ def ct_validate(
     Args:
         clinical_trials: Gene-indication pairs with max clinical trial phase, one row per
             pair — a repeated pair raises. File path to parquet, or list of
-            {"gene": str, "efo_id": str, "max_phase": int, "is_ongoing": bool}.
+            {"gene": str, "efo_id": str, "max_phase": int, "is_ongoing": bool,
+            "indication": str}.
             is_ongoing is optional and marks a pair still running at max_phase; such pairs
             are censored from the transitions they have not completed, and count as
             failures when the column is absent.
+            indication is optional and names the source's own indication: rows sharing
+            gene and indication count as one pair, supported if any of their efo_ids
+            matches, at their highest max_phase.
         targets: Genetic evidence for gene-indication pairs.
             File path to parquet, or list of {"gene": str, "efo_id": str}.
         similarity_lookup: EFO semantic similarity pairs (optional).

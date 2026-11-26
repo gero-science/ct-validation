@@ -88,9 +88,11 @@ def main(
     Can be called with config only, args only, or both (args override config).
 
     Input Schemas:
-        clinical_trials:   gene, efo_id, max_phase, is_ongoing (optional)
+        clinical_trials:   gene, efo_id, max_phase, is_ongoing (optional), indication (optional)
                            One row per pair (duplicates raise); is_ongoing censors pairs
-                           still running below phase_to.
+                           still running below phase_to. indication names the source's
+                           indication: rows sharing gene and indication count as one pair,
+                           supported if any of their efo_ids matches.
         targets:           gene, efo_id
         similarity_lookup: efo_id_1, efo_id_2, similarity
                            clinical_trials pairs whose efo_id is absent from it cannot

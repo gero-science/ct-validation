@@ -330,3 +330,19 @@ def test_ct_validate_gene_universe_file_matches_list(tmp_path):
     from_list = ct_validate(**_inline_kwargs(), gene_universe=UNIVERSE)
 
     pd.testing.assert_frame_equal(pd.DataFrame(from_file), pd.DataFrame(from_list))
+
+
+def test_ct_validate_counts_a_two_id_indication_once():
+    clinical_trials = [
+        {"gene": "G1", "indication": "breast", "efo_id": "M1", "max_phase": 2, "is_ongoing": False},
+        {"gene": "G1", "indication": "breast", "efo_id": "H1", "max_phase": 2, "is_ongoing": False},
+        {"gene": "G2", "indication": "lung", "efo_id": "M2", "max_phase": 1, "is_ongoing": False},
+    ]
+
+    result = ct_validate(
+        clinical_trials=clinical_trials,
+        targets=[{"gene": "G1", "efo_id": "M1"}],
+        phase_transitions=[[1, 2]],
+    )
+
+    assert (result[0]["n_yes"], result[0]["n_no"]) == (1, 1)
