@@ -1,6 +1,6 @@
 [project]
 name = "ct-validation"
-version = "0.5.1"
+version = "0.6.0"
 description = "Benchmarking target-indication evidence against clinical trial outcomes"
 readme = "README.md"
 authors = [
