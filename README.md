@@ -163,20 +163,21 @@ Two tools:
 All inputs accept Parquet paths or pandas DataFrames (except `gene_universe`, a text file or a
 Python set).
 
-`clinical_trials` must carry **one row per `(gene, efo_id)` pair** — rows are counted
-individually, so a repeated pair would inflate the denominators. `validate()` raises on duplicates
-rather than collapsing them, since only the caller knows what `max_phase` and `is_ongoing` should
-be for a merged row.
+`clinical_trials` must carry **one row per `(gene, efo_id)` pair**, or per
+`(gene, indication, efo_id)` with the column below — a repeated row would inflate the
+denominators. `validate()` raises on duplicates rather than collapsing them, since only the caller
+knows what `max_phase` and `is_ongoing` should be for a merged row.
 
 Sources that map one indication to several disease ids (Citeline's "Cancer, breast" to
 MONDO:0004989 and HP:0003002) repeat the pair once per id. Name the source's indication in an
 `indication` column and rows sharing `gene` and `indication` count as **one pair**: matched on
 every `efo_id` and supported when any of them matches, at the highest `max_phase` of its rows, and
-ongoing unless a row at that phase has concluded. Rows must then be unique per
-`(gene, indication, efo_id)`, so one `efo_id` may sit under two indications. A row with a missing
-indication counts on its own, as without the column. With the column, `return_trials` holds one
-row per pair (`efo_id` empty for pairs with an indication), `return_matched_pairs` adds the
-`indication` each match supports, and `cluster_col` must be constant within a pair.
+ongoing unless a row at that phase has concluded. One `efo_id` may sit under two indications. A
+row whose indication is null (an empty string is a label) counts on its own, as without the
+column. With the column, `return_trials` holds one row per pair, with `gene`, `indication`,
+`efo_id` (empty for pairs with an indication), `max_phase`, `is_ongoing` and `cluster_col` only;
+`return_matched_pairs` adds the `indication` each match supports; and `cluster_col` must be
+constant within a pair, so cluster on `gene`.
 
 The similarity lookup **must be symmetric**: matching probes a single orientation, so every pair
 `(a, b)` needs `(b, a)` too, plus a self-similarity diagonal. Check one with

@@ -89,10 +89,12 @@ def main(
 
     Input Schemas:
         clinical_trials:   gene, efo_id, max_phase, is_ongoing (optional), indication (optional)
-                           One row per pair (duplicates raise); is_ongoing censors pairs
+                           One row per (gene, efo_id), or per (gene, indication, efo_id)
+                           with indication (duplicates raise); is_ongoing censors pairs
                            still running below phase_to. indication names the source's
                            indication: rows sharing gene and indication count as one pair,
-                           supported if any of their efo_ids matches.
+                           supported if any of their efo_ids matches; a null one counts
+                           per row.
         targets:           gene, efo_id
         similarity_lookup: efo_id_1, efo_id_2, similarity
                            clinical_trials pairs whose efo_id is absent from it cannot
