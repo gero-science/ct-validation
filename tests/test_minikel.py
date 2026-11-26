@@ -68,6 +68,38 @@ def test_inactive_programme_is_not_ongoing(minikel, write_inputs):
     assert result["is_ongoing"].tolist() == [False]
 
 
+def test_concluded_programme_outranks_active_sibling_at_the_same_phase(minikel, write_inputs):
+    """A determinate failure at the highest phase beats a sibling still running there."""
+    pp, mapping, out = write_inputs(
+        [
+            _programme("GENE1", "D001", ccatnum=4, acat="Phase III"),
+            _programme("GENE1", "D001", ccatnum=4),
+        ],
+        [("D001", "EFO:001")],
+    )
+
+    result = minikel.parse_clinical_trials(pp, mapping, out)
+
+    assert len(result) == 1
+    assert result["is_ongoing"].tolist() == [False]
+
+
+def test_active_programme_above_a_concluded_one_stays_ongoing(minikel, write_inputs):
+    """Reaching further keeps the pair undetermined, even with a concluded sibling below."""
+    pp, mapping, out = write_inputs(
+        [
+            _programme("GENE1", "D001", ccatnum=4, acat="Phase III"),
+            _programme("GENE1", "D001", ccatnum=3),
+        ],
+        [("D001", "EFO:001")],
+    )
+
+    result = minikel.parse_clinical_trials(pp, mapping, out)
+
+    assert result["max_phase"].tolist() == [3]
+    assert result["is_ongoing"].tolist() == [True]
+
+
 def test_two_indications_on_one_efo_term_stay_two_pairs(minikel, write_inputs):
     """Each MeSH indication keeps its own phase and status, as Minikel count them."""
     pp, mapping, out = write_inputs(
