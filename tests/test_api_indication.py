@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
-from ct_validation import UnmatchableDiseaseWarning, validate
+from ct_validation import MissingOngoingWarning, UnmatchableDiseaseWarning, validate
 
 _TRANSITIONS = [(1, 2), (2, 3)]
 _BOOT_COLS = ["rr_boot_ci_lower", "rr_boot_ci_upper", "or_boot_ci_lower", "or_boot_ci_upper"]
@@ -455,25 +455,125 @@ def _dtype_reference():
     return ct, targets, lookup
 
 
-@pytest.mark.parametrize("dtype", _STRING_DTYPES)
-def test_string_dtypes_give_same_enrichment_as_object(dtype):
-    ct, targets, lookup = _dtype_reference()
-    expected = _run(ct, targets, similarity_lookup=lookup)
+def _as_objects(matched):
+    """Matched pairs with every id column as object and nulls as None."""
+    return matched.astype(object).where(matched.notna(), None)
 
-    got = _run(
+
+@pytest.mark.parametrize("dtype", _STRING_DTYPES)
+def test_string_dtypes_give_same_enrichment_and_matches_as_object(dtype):
+    ct, targets, lookup = _dtype_reference()
+    expected, expected_matched = _run(
+        ct, targets, similarity_lookup=lookup, return_matched_pairs=True
+    )
+
+    got, matched = _run(
         ct.astype(dict.fromkeys(_CT_COLS, dtype)),
         targets.astype(dtype),
         similarity_lookup=lookup.astype({"efo_id_1": dtype, "efo_id_2": dtype}),
+        return_matched_pairs=True,
     )
 
     pd.testing.assert_frame_equal(got, expected, check_exact=True)
+    pd.testing.assert_frame_equal(_as_objects(matched), _as_objects(expected_matched))
 
 
 @pytest.mark.parametrize("dtype", _CATEGORICAL_DTYPES)
-def test_categorical_dtypes_give_same_enrichment_as_object(dtype):
+def test_categorical_dtypes_give_same_enrichment_and_matches_as_object(dtype):
     ct, targets, lookup = _dtype_reference()
-    expected = _run(ct, targets, similarity_lookup=lookup)
+    expected, expected_matched = _run(
+        ct, targets, similarity_lookup=lookup, return_matched_pairs=True
+    )
 
-    got = _run(ct.astype(dict.fromkeys(_CT_COLS, dtype)), targets, similarity_lookup=lookup)
+    got, matched = _run(
+        ct.astype(dict.fromkeys(_CT_COLS, dtype)),
+        targets,
+        similarity_lookup=lookup,
+        return_matched_pairs=True,
+    )
 
     pd.testing.assert_frame_equal(got, expected, check_exact=True)
+    pd.testing.assert_frame_equal(_as_objects(matched), _as_objects(expected_matched))
+
+
+def test_matched_pairs_with_arrow_dictionary_indication_null_on_a_matching_row():
+    dtype = pd.ArrowDtype(pa.dictionary(pa.int8(), pa.string()))
+    ct = _ct([("G1", None, "M1", 2, False), ("G2", "lung", "M2", 2, False)])
+
+    _, matched = _run(
+        ct.astype({"indication": dtype}), _targets(("G1", "M1")), return_matched_pairs=True
+    )
+
+    assert matched[["gene", "ct_efo_id"]].values.tolist() == [["G1", "M1"]]
+    assert matched["indication"].isna().tolist() == [True]
+
+
+def test_cluster_col_efo_id_raises_even_when_every_pair_has_one_id():
+    ct = _ct([("G1", "breast", "M1", 2, False), ("G2", "lung", "M2", 1, False)])
+
+    with pytest.raises(ValueError, match="efo_id"):
+        _run(ct, _targets(("G1", "M1")), cluster_col="efo_id", bootstrap_replicates=200)
+
+
+def test_matched_pairs_keep_matches_of_rows_dropped_at_load_as_without_the_column():
+    ct = _ct(
+        [
+            ("G1", "breast", "M1", 2, False),
+            ("G2", "lung", "M2", None, False),
+            ("G3", "colon", "M3", 1, False),
+        ],
+    )
+    targets = _targets(("G1", "M1"), ("G2", "M2"))
+    kwargs = {"return_matched_pairs": True}
+
+    _, plain = _run(ct.drop(columns="indication"), targets, **kwargs)
+    _, named = _run(ct, targets, **kwargs)
+
+    keys = ["gene", "ct_efo_id", "ge_efo_id"]
+    assert set(map(tuple, named[keys].values)) == set(map(tuple, plain[keys].values))
+    assert named.set_index("gene")["indication"].isna().to_dict() == {"G1": False, "G2": True}
+
+
+def test_pairs_of_genes_outside_gene_universe_disappear_entirely():
+    ct = _ct(
+        [
+            ("G1", "breast", "M1", 3, False),
+            ("G1", "breast", "H1", 3, False),
+            ("G2", "lung", "M2", 3, False),
+            ("G2", "lung", "H2", 3, False),
+            ("G3", "colon", "M3", 1, False),
+        ],
+    )
+
+    enrichment, trials = _run(
+        ct,
+        _targets(("G1", "M1"), ("G2", "M2")),
+        gene_universe={"G1", "G3"},
+        return_trials=True,
+    )
+
+    assert trials["gene"].tolist() == ["G1", "G3"]
+    assert _counts(enrichment) == [(1, 1, 1, 0), (1, 0, 1, 0)]
+
+
+def test_without_is_ongoing_pairs_count_once_nothing_is_censored_and_warning_is_issued():
+    ct = _ct(_BREAST).drop(columns="is_ongoing")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        enrichment = validate(
+            clinical_trials=ct,
+            targets=_targets(("G1", "M1")),
+            phase_transitions=_TRANSITIONS,
+        )
+
+    assert _counts(enrichment) == [(1, 1, 1, 0), (1, 0, 1, 0)]
+    assert any(w.category is MissingOngoingWarning for w in caught)
+
+
+def test_without_is_ongoing_a_pair_below_phase_to_counts_as_failure():
+    ct = _ct([("G1", "breast", "M1", 2, False), ("G2", "lung", "M2", 1, False)])
+
+    enrichment = _run(ct.drop(columns="is_ongoing"), _targets(("G9", "M9")))
+
+    assert _counts(enrichment)[1] == (0, 1, 0, 0)
