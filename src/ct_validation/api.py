@@ -151,9 +151,9 @@ def _load_clinical_trials(clinical_trials: pd.DataFrame | str | Path) -> pd.Data
 
     ct = ct[ct["gene"].notna() & ct["efo_id"].notna() & ct["max_phase"].notna()]
 
-    # Rows are counted individually, so a repeated pair inflates n. Refuse rather than
-    # collapse: only the caller knows what max_phase and is_ongoing mean for a merged row.
-    # Two indications may share an efo_id, so with the column a row is keyed by all three.
+    # A repeated row inflates n. Refuse rather than collapse: only the caller knows what
+    # max_phase and is_ongoing mean for a merged row. Two indications may share an efo_id,
+    # so with the column a row is keyed by all three.
     key = ["gene", "indication", "efo_id"] if "indication" in ct.columns else ["gene", "efo_id"]
     duplicated = ct.duplicated(subset=key)
     if duplicated.any():
@@ -242,6 +242,11 @@ def _collapse_indications(
         return None
 
     # A pair is resampled as one block, so it cannot sit in two clusters.
+    if cluster_col == "efo_id":
+        raise ValueError(
+            "cluster_col='efo_id' does not apply with an indication column: a pair spans "
+            "several efo_ids, so cluster on gene instead",
+        )
     if cluster_col is not None:
         n_clusters = ct[cluster_col].groupby(codes).nunique(dropna=False)
         if (n_clusters > 1).any():
@@ -476,15 +481,16 @@ def _prepare_clinical_trials(
 
 
 def _name_indications(matched: pd.DataFrame, ct: pd.DataFrame) -> pd.DataFrame:
-    """Add the indication each match supports; an efo_id under two indications supports both."""
+    """
+    Add the indication each match supports; an efo_id under two indications supports both.
+
+    A left merge keeps the matches of rows left out at load, as without the column, and the
+    order matching sorted them in.
+    """
     rows = ct[["gene", "efo_id", "indication"]].rename(columns={"efo_id": "ct_efo_id"})
-    named = matched.merge(rows, on=["gene", "ct_efo_id"])
+    named = matched.merge(rows, on=["gene", "ct_efo_id"], how="left")
     columns = ["gene", "indication", "ct_efo_id", "ge_efo_id", "similarity", "match_type"]
-    return (
-        named[columns]
-        .sort_values(["gene", "indication", "ct_efo_id", "ge_efo_id"])
-        .reset_index(drop=True)
-    )
+    return named[columns]
 
 
 def _pack_validation_result(
@@ -588,7 +594,7 @@ def validate(
         cluster_col: Column of clinical_trials to resample as blocks (typically "gene")
             for a secondary bootstrap CI on both ratios, since Katz and Woolf assume
             independent rows and run narrow when one gene spans many indications.
-            With an indication column it must be constant within each pair.
+            With an indication column it must be constant within each pair, so not efo_id.
             None (default) skips the bootstrap.
         bootstrap_replicates: Resampling draws behind those intervals (default 10,000).
             The percentile bounds carry Monte Carlo error of their own, falling as
