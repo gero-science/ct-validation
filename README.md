@@ -154,7 +154,7 @@ Two tools:
 
 | Input               | Columns                                                | Description                                                                                 |
 | ------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `clinical_trials`   | `gene`, `efo_id`, `max_phase`, `is_ongoing` (optional) | Target–indication pairs with highest phase reached, and whether that phase is still running |
+| `clinical_trials`   | `gene`, `efo_id`, `max_phase`, `is_ongoing` (optional), `indication` (optional) | Target–indication pairs with highest phase reached, and whether that phase is still running |
 | `targets`           | `gene`, `efo_id`                                       | Gene–disease pairs with supporting evidence                                                 |
 | `similarity_lookup` | `efo_id_1`, `efo_id_2`, `similarity`                   | Pairwise EFO similarity, **symmetric with diagonal** (optional)                             |
 | `baseline_evidence` | `gene`, `efo_id`                                       | Baseline evidence for prioritized mode (optional)                                           |
@@ -167,6 +167,16 @@ Python set).
 individually, so a repeated pair would inflate the denominators. `validate()` raises on duplicates
 rather than collapsing them, since only the caller knows what `max_phase` and `is_ongoing` should
 be for a merged row.
+
+Sources that map one indication to several disease ids (Citeline's "Cancer, breast" to
+MONDO:0004989 and HP:0003002) repeat the pair once per id. Name the source's indication in an
+`indication` column and rows sharing `gene` and `indication` count as **one pair**: matched on
+every `efo_id` and supported when any of them matches, at the highest `max_phase` of its rows, and
+ongoing unless a row at that phase has concluded. Rows must then be unique per
+`(gene, indication, efo_id)`, so one `efo_id` may sit under two indications. A row with a missing
+indication counts on its own, as without the column. With the column, `return_trials` holds one
+row per pair (`efo_id` empty for pairs with an indication), `return_matched_pairs` adds the
+`indication` each match supports, and `cluster_col` must be constant within a pair.
 
 The similarity lookup **must be symmetric**: matching probes a single orientation, so every pair
 `(a, b)` needs `(b, a)` too, plus a self-similarity diagonal. Check one with
@@ -216,6 +226,7 @@ matched = ctv.create_matched_pairs_df(
 | Column       | Description                                              |
 | ------------ | -------------------------------------------------------- |
 | `gene`       | Gene symbol                                              |
+| `indication` | Source indication, from `validate()` when `clinical_trials` has one |
 | `ct_efo_id`  | Disease on the clinical trial row                        |
 | `ge_efo_id`  | Supporting evidence disease                              |
 | `similarity` | Match score (`1.0` for exact matches)                    |
