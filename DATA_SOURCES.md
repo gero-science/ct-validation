@@ -249,6 +249,11 @@ a programme with an active category has concluded nothing at its current phase. 
 their censoring exactly — their per-transition `succ_*` flags are NA for precisely the programmes
 this rule censors, with zero disagreements over 29,313 programmes.
 
+_Indication._ One MeSH indication often maps to several EFO terms, including an HP phenotype
+next to the disease ("Diabetes Mellitus" to MONDO:0005015 and HP:0000819). `minikel.py` keeps
+one row per `(gene, indication, efo_id)`, with the MeSH id as `indication`, so `validate()`
+counts each programme once, as Minikel et al. do, and matches it on all of its terms.
+
 _Associations._ Drops `intOGen` (somatic, matching the germline restriction above) and keeps Open
 Targets Genetics rows only at `l2g_share >= 0.5`, those being locus-to-gene predictions rather
 than gene-level calls. Gene-level sources carry no `l2g_share` and are unaffected.
