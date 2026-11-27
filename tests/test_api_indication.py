@@ -176,12 +176,8 @@ def test_unique_indication_per_row_matches_no_column(
     e_labelled, _, m_labelled = _run(labelled, genetic_evidence_df, **kwargs)
 
     pd.testing.assert_frame_equal(e_plain, e_labelled, check_exact=True)
-    key = list(m_plain.columns)
-    pd.testing.assert_frame_equal(
-        m_plain.sort_values(key).reset_index(drop=True),
-        m_labelled[key].sort_values(key).reset_index(drop=True),
-        check_exact=True,
-    )
+    # Unsorted: the indication is added without reordering the matches.
+    pd.testing.assert_frame_equal(m_plain, m_labelled[m_plain.columns], check_exact=True)
 
 
 def test_unique_indication_per_row_keeps_trials_rows(clinical_trials_df, genetic_evidence_df):
@@ -218,7 +214,12 @@ def test_all_null_indication_column_matches_no_column(
     plain = _fixture_trials(clinical_trials_df)
     nulls = plain.assign(indication=pd.Series([null] * len(plain), dtype=object))
 
-    kwargs = {"similarity_lookup": similarity_lookup_df}
+    # efo_id clusters too: a row that is its own pair keeps its id.
+    kwargs = {
+        "similarity_lookup": similarity_lookup_df,
+        "cluster_col": "efo_id",
+        "bootstrap_replicates": 200,
+    }
 
     pd.testing.assert_frame_equal(
         _run(nulls, genetic_evidence_df, **kwargs),
@@ -375,12 +376,12 @@ def test_trials_has_one_row_per_counted_pair_with_documented_columns():
     }
 
 
-def test_trials_efo_id_is_empty_for_indication_pairs_and_own_id_for_null_indication():
+def test_trials_efo_id_is_empty_only_for_pairs_of_several_rows():
     _, trials = _run(_ct(_TRIAL_ROWS), _targets(("G1", "M1")), return_trials=True)
 
     by_gene = trials.set_index("gene")["efo_id"]
-    assert by_gene.isna().to_dict() == {"G1": True, "G2": False, "G3": True}
-    assert by_gene["G2"] == "M2"
+    assert by_gene.isna().to_dict() == {"G1": True, "G2": False, "G3": False}
+    assert by_gene[["G2", "G3"]].tolist() == ["M2", "M3"]
 
 
 def test_trials_flags_genetic_evidence_per_pair():
@@ -496,6 +497,19 @@ def test_categorical_dtypes_give_same_enrichment_and_matches_as_object(dtype):
     pd.testing.assert_frame_equal(_as_objects(matched), _as_objects(expected_matched))
 
 
+@pytest.mark.parametrize("dtype", _CATEGORICAL_DTYPES)
+def test_matched_pairs_keep_the_key_dtypes_of_the_run_without_the_column(dtype):
+    ct, targets, lookup = _dtype_reference()
+    ct = ct.astype(dict.fromkeys(_CT_COLS, dtype))
+    kwargs = {"similarity_lookup": lookup, "return_matched_pairs": True}
+
+    _, named = _run(ct, targets, **kwargs)
+    _, plain = _run(ct.drop(columns="indication"), targets, **kwargs)
+
+    keys = ["gene", "ct_efo_id"]
+    assert named[keys].dtypes.tolist() == plain[keys].dtypes.tolist()
+
+
 def test_matched_pairs_with_arrow_dictionary_indication_null_on_a_matching_row():
     dtype = pd.ArrowDtype(pa.dictionary(pa.int8(), pa.string()))
     ct = _ct([("G1", None, "M1", 2, False), ("G2", "lung", "M2", 2, False)])
@@ -508,11 +522,21 @@ def test_matched_pairs_with_arrow_dictionary_indication_null_on_a_matching_row()
     assert matched["indication"].isna().tolist() == [True]
 
 
-def test_cluster_col_efo_id_raises_even_when_every_pair_has_one_id():
-    ct = _ct([("G1", "breast", "M1", 2, False), ("G2", "lung", "M2", 1, False)])
+def test_cluster_col_efo_id_resamples_single_id_pairs_as_without_the_column():
+    ct = _ct([(f"G{i}", f"ind{i}", f"M{i % 4}", 1 + i % 3, False) for i in range(12)])
+    targets = _targets(*[(f"G{i}", f"M{i % 4}") for i in range(0, 12, 2)])
+    kwargs = {"cluster_col": "efo_id", "bootstrap_replicates": 200, "phase_transitions": [(1, 2)]}
 
-    with pytest.raises(ValueError, match="efo_id"):
-        _run(ct, _targets(("G1", "M1")), cluster_col="efo_id", bootstrap_replicates=200)
+    labelled = _run(ct, targets, **kwargs)
+    plain = _run(ct.drop(columns="indication"), targets, **kwargs)
+
+    assert labelled[_BOOT_COLS].notna().all(axis=None)
+    pd.testing.assert_frame_equal(labelled, plain, check_exact=True)
+
+
+def test_cluster_col_efo_id_raises_for_a_pair_of_several_ids():
+    with pytest.raises(ValueError, match="cluster_col"):
+        _run(_ct(_BREAST), _targets(("G1", "M1")), cluster_col="efo_id", bootstrap_replicates=200)
 
 
 def test_matched_pairs_keep_matches_of_rows_dropped_at_load_as_without_the_column():

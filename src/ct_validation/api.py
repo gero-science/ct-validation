@@ -234,19 +234,15 @@ def _collapse_indications(
     Collapse the rows of each gene-indication pair into the one row enrichment counts.
 
     The pair reaches the highest phase any of its rows does, and is ongoing unless a row at
-    that phase has concluded, the parsers' rule for merging programmes. Its efo_id is left
-    empty, as it has several. None when clinical_trials has no indication column.
+    that phase has concluded, the parsers' rule for merging programmes. A pair of several
+    rows has no single efo_id, so its efo_id is left empty. None when clinical_trials has no
+    indication column.
     """
     codes = _pair_codes(ct)
     if codes is None:
         return None
 
     # A pair is resampled as one block, so it cannot sit in two clusters.
-    if cluster_col == "efo_id":
-        raise ValueError(
-            "cluster_col='efo_id' does not apply with an indication column: a pair spans "
-            "several efo_ids, so cluster on gene instead",
-        )
     if cluster_col is not None:
         n_clusters = ct[cluster_col].groupby(codes).nunique(dropna=False)
         if (n_clusters > 1).any():
@@ -258,15 +254,12 @@ def _collapse_indications(
             )
 
     # codes run in order of appearance, so the first rows come out in that order too.
-    first = np.unique(codes, return_index=True)[1]
+    _, first, n_rows = np.unique(codes, return_index=True, return_counts=True)
     columns = ["gene", "indication", "efo_id", "max_phase", "is_ongoing", cluster_col]
     pairs = ct.iloc[first][list(dict.fromkeys(c for c in columns if c in ct.columns))]
 
     top = ct["max_phase"].groupby(codes).max()
-    pairs = pairs.assign(
-        max_phase=top.array,
-        efo_id=pairs["efo_id"].where(pairs["indication"].isna()),
-    )
+    pairs = pairs.assign(max_phase=top.array, efo_id=pairs["efo_id"].where(n_rows == 1))
     if "is_ongoing" in ct.columns:
         at_top = ct["max_phase"].to_numpy("float64") == top.to_numpy("float64")[codes]
         concluded_at_top = at_top & ~ct["is_ongoing"].to_numpy(bool)
@@ -485,10 +478,12 @@ def _name_indications(matched: pd.DataFrame, ct: pd.DataFrame) -> pd.DataFrame:
     Add the indication each match supports; an efo_id under two indications supports both.
 
     A left merge keeps the matches of rows left out at load, as without the column, and the
-    order matching sorted them in.
+    order matching sorted them in; such a match has no indication.
     """
     rows = ct[["gene", "efo_id", "indication"]].rename(columns={"efo_id": "ct_efo_id"})
     named = matched.merge(rows, on=["gene", "ct_efo_id"], how="left")
+    # merge turns keys whose dtypes differ between the frames, such as categoricals, to object
+    named = named.astype({key: matched[key].dtype for key in ("gene", "ct_efo_id")})
     columns = ["gene", "indication", "ct_efo_id", "ge_efo_id", "similarity", "match_type"]
     return named[columns]
 
@@ -594,7 +589,7 @@ def validate(
         cluster_col: Column of clinical_trials to resample as blocks (typically "gene")
             for a secondary bootstrap CI on both ratios, since Katz and Woolf assume
             independent rows and run narrow when one gene spans many indications.
-            With an indication column it must be constant within each pair, so not efo_id.
+            With an indication column it must be constant within each pair.
             None (default) skips the bootstrap.
         bootstrap_replicates: Resampling draws behind those intervals (default 10,000).
             The percentile bounds carry Monte Carlo error of their own, falling as
@@ -608,9 +603,9 @@ def validate(
         or (enrichment, trials, matched_pairs).
         List of targets: list of the above, one per target set.
         trials holds the pairs counted, with has_genetic_evidence. With an indication
-        column it has one row per pair: gene, indication, efo_id (empty when the pair has
-        an indication), max_phase, is_ongoing and cluster_col; matched_pairs then
-        names the indication of each match.
+        column it has one row per pair: gene, indication, efo_id (empty for a pair of
+        several rows), max_phase, is_ongoing and cluster_col; matched_pairs then names
+        the indication of each match, empty for a row left out at load.
     """
     batch = isinstance(targets, list)
 
