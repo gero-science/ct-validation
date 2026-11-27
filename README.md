@@ -168,8 +168,8 @@ Python set).
 denominators. `validate()` raises on duplicates rather than collapsing them, since only the caller
 knows what `max_phase` and `is_ongoing` should be for a merged row.
 
-Sources that map one indication to several disease ids (Citeline's "Cancer, breast" to
-MONDO:0004989 and HP:0003002) repeat the pair once per id. Name the source's indication in an
+Sources that map one indication to several disease ids (MeSH "Diabetes Mellitus" to MONDO:0005015
+and HP:0000819 in the Minikel et al. table) repeat the pair once per id. Name the source's indication in an
 `indication` column and rows sharing `gene` and `indication` count as **one pair**: matched on
 every `efo_id` and supported when any of them matches, at the highest `max_phase` of its rows, and
 ongoing unless a row at that phase has concluded. One `efo_id` may sit under two indications. A

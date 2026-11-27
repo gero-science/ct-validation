@@ -1253,7 +1253,7 @@ savefig(fig, "s6_similarity_thresholds")
 # non-oncology.
 #
 # Oncology is MeSH tree C04 as in Minikel et al., plus the neoplasm branch of EFO
-# (MONDO:0005070) for identifiers that never passed through MeSH.
+# (MONDO:0005070).
 
 # %%
 EFO_OBO = DATA / "mappings" / "efo_v3.93.0.obo"
