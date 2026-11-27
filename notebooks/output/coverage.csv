@@ -1,6 +1,6 @@
 domain,source,pairs,genes,efo_ids,pairs_in_universe,genes_in_universe,efo_ids_in_universe
 genetic_evidence,Minikel (Citeline),89748,12504,1883,87058,11676,1881
-clinical_trials,Minikel (Citeline),36252,2462,985,35781,2390,984
+clinical_trials,Minikel (Citeline),24044,2462,985,23749,2390,984
 genetic_evidence,Combined,541649,30677,23468,416336,17888,23188
 genetic_evidence,GWAS Catalog,395608,28919,12617,274204,16844,12270
 genetic_evidence,ClinVar,21028,3930,4452,17368,3150,4449

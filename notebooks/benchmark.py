@@ -173,6 +173,13 @@ def rebuild_ct(gene_drug: list[str], drug_indication: list[str]) -> pd.DataFrame
         return pd.read_parquet(out / "gene_indication_max_phase.parquet")
 
 
+def n_pairs(ct: pd.DataFrame) -> int:
+    """Pairs as validate() counts them: one per (gene, indication) where the table has it."""
+    if "indication" not in ct.columns:
+        return len(ct)
+    return len(ct[["gene", "indication"]].drop_duplicates())
+
+
 def savefig(fig, name):
     """Save figure as both SVG and PNG."""
     fig.savefig(FIGS / f"{name}.svg", bbox_inches="tight", metadata={"Date": None})
@@ -183,13 +190,19 @@ def savefig(fig, name):
 # ## 1. Load Minikel (Citeline) data
 #
 # Both files come from `scripts/parse/minikel.py` (MeSH-to-EFO remapping, Citeline
-# phase offset, censoring flag).
+# phase offset, censoring flag). The trial table has one row per (gene, indication, efo_id),
+# `indication` being the MeSH id; `validate()` counts each (gene, indication) once.
 
 # %%
 minikel_ct = pd.read_parquet(MINIKEL_DIR / "minikel_clinical_trials.parquet")
 minikel_ge = pd.read_parquet(MINIKEL_DIR / "minikel_genetic_evidence.parquet")[["gene", "efo_id"]]
+# Every row names its indication; the pair counts and the oncology flag below rely on it.
+assert minikel_ct["indication"].notna().all()
 
-print(f"Minikel CT: {len(minikel_ct):,} pairs, {minikel_ct['gene'].nunique():,} genes")
+print(
+    f"Minikel CT: {n_pairs(minikel_ct):,} pairs on {len(minikel_ct):,} rows, "
+    f"{minikel_ct['gene'].nunique():,} genes",
+)
 print(f"Minikel GE: {len(minikel_ge):,} pairs, {minikel_ge['gene'].nunique():,} genes")
 
 # %% [markdown]
@@ -262,8 +275,9 @@ print("* different estimators — theirs censors at the I→II gate only")
 # %%
 def uncensored(ct):
     """Same clinical trials without the censoring column."""
-    cols = ["gene", "efo_id", "max_phase"]
-    return pd.read_parquet(ct, columns=cols) if isinstance(ct, Path) else ct[cols]
+    if isinstance(ct, Path):
+        return pd.read_parquet(ct, columns=["gene", "efo_id", "max_phase"])
+    return ct[ct.columns.intersection(["gene", "efo_id", "indication", "max_phase"])]
 
 
 with warnings.catch_warnings():
@@ -572,15 +586,19 @@ universe = set(GENE_UNIVERSE.read_text().split())
 
 
 def coverage_row(domain: str, source: str, df: pd.DataFrame) -> dict:
-    """Counts as parsed, and again under the gene universe every benchmark arm applies."""
+    """Counts as parsed, and again under the gene universe every benchmark arm applies.
+
+    `pairs` are (gene, indication) for Citeline trials and rows elsewhere; `efo_ids` are
+    distinct ids in both.
+    """
     kept = df[df["gene"].isin(universe)]
     return {
         "domain": domain,
         "source": source,
-        "pairs": len(df),
+        "pairs": n_pairs(df),
         "genes": df["gene"].nunique(),
         "efo_ids": df["efo_id"].nunique(),
-        "pairs_in_universe": len(kept),
+        "pairs_in_universe": n_pairs(kept),
         "genes_in_universe": kept["gene"].nunique(),
         "efo_ids_in_universe": kept["efo_id"].nunique(),
     }
@@ -1295,8 +1313,7 @@ def mesh_tree_descriptors(descriptor_path: Path, category: str) -> set[str]:
 EFO_NEOPLASM = descendants(load_obo_children(EFO_OBO), NEOPLASM)
 C04_DESCRIPTORS = mesh_tree_descriptors(MESH_DESCRIPTORS, "C04")
 crosswalk = pd.read_csv(MESH_TO_EFO, sep="\t")
-# Citeline's parquet keeps no MeSH column, so C04 provenance is read back (as a superset) through
-# the crosswalk.
+# C04 provenance of a Citeline id is read through the crosswalk: the targets of C04 descriptors.
 mesh_ui = crosswalk["curie_id"].str.removeprefix("MeSH:")
 C04_TARGETS = set(crosswalk.loc[mesh_ui.isin(C04_DESCRIPTORS), "mapped_curie"])
 print(
@@ -1305,10 +1322,17 @@ print(
 )
 
 combined_ct = pd.read_parquet(CLINICAL_TRIALS)
+# A Citeline pair spans the ids of its indication, and is oncology when any of them is.
+citeline_oncology = (
+    minikel_ct["efo_id"]
+    .isin(EFO_NEOPLASM | C04_TARGETS)
+    .groupby([minikel_ct["gene"], minikel_ct["indication"]])
+    .transform("any")
+)
 # Citeline is MeSH-mapped throughout; the aggregate keeps the MeSH descriptor of its
 # TrialPanorama leg; Open Targets has no MeSH leg.
 ONCOLOGY_BY_CT = {
-    "Citeline CT": (minikel_ct, minikel_ct["efo_id"].isin(EFO_NEOPLASM | C04_TARGETS)),
+    "Citeline CT": (minikel_ct, citeline_oncology),
     "Open Targets CT": (ct_ot_only, ct_ot_only["efo_id"].isin(EFO_NEOPLASM)),
     "Combined CT": (
         combined_ct,
@@ -1318,15 +1342,15 @@ ONCOLOGY_BY_CT = {
 
 oncology_results = []
 for ct_name, (frame, oncology) in ONCOLOGY_BY_CT.items():
-    print(f"{ct_name}: {oncology.mean():.1%} of pairs oncology")
     # Keys, not positions: the plot order below is built from these same labels.
     strata = {"with oncology": frame, "without oncology": frame[~oncology]}
+    print(f"{ct_name}: {n_pairs(frame[oncology]) / n_pairs(frame):.1%} of pairs oncology")
     for ge_name, ge in GE_ARMS.items():
         cell = f"{ge_name} × {ct_name}"
         for stratum, subset in strata.items():
             result = validate(clinical_trials=subset, targets=ge, **VALIDATE_KWARGS)
             oncology_results.append(
-                result.assign(experiment=cell, stratum=stratum, pairs=len(subset)),
+                result.assign(experiment=cell, stratum=stratum, pairs=n_pairs(subset)),
             )
 
 oncology_strata = pd.concat(oncology_results, ignore_index=True)
