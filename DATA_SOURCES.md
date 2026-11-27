@@ -6,7 +6,7 @@ data release ships.
 ## Data release
 
 The release archive (`ct-validation-data.tar.gz`, attached to the
-[v0.5.0 release](https://github.com/gero-science/ct-validation/releases/tag/v0.5.0)) carries
+[v0.6.0 release](https://github.com/gero-science/ct-validation/releases/tag/v0.6.0)) carries
 everything `notebooks/benchmark.py` reads, so the benchmark runs without re-fetching anything:
 
 | Path                              | Contents                                                                                                                      |
@@ -252,7 +252,8 @@ this rule censors, with zero disagreements over 29,313 programmes.
 _Indication._ One MeSH indication often maps to several EFO terms, including an HP phenotype
 next to the disease ("Diabetes Mellitus" to MONDO:0005015 and HP:0000819). `minikel.py` keeps
 one row per `(gene, indication, efo_id)`, with the MeSH id as `indication`, so `validate()`
-counts each programme once, as Minikel et al. do, and matches it on all of its terms.
+counts each gene–indication pair once, the unit Minikel et al. count, and matches it on all of
+its terms.
 
 _Associations._ Drops `intOGen` (somatic, matching the germline restriction above) and keeps Open
 Targets Genetics rows only at `l2g_share >= 0.5`, those being locus-to-gene predictions rather

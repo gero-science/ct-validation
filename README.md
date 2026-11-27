@@ -174,10 +174,11 @@ MONDO:0004989 and HP:0003002) repeat the pair once per id. Name the source's ind
 every `efo_id` and supported when any of them matches, at the highest `max_phase` of its rows, and
 ongoing unless a row at that phase has concluded. One `efo_id` may sit under two indications. A
 row whose indication is null (an empty string is a label) counts on its own, as without the
-column. With the column, `return_trials` holds one row per pair, with `gene`, `indication`,
-`efo_id` (empty for pairs with an indication), `max_phase`, `is_ongoing` and `cluster_col` only;
-`return_matched_pairs` adds the `indication` each match supports; and `cluster_col` must be
-constant within a pair, so cluster on `gene`.
+column. With the column, `return_trials` holds one row per pair, with `has_genetic_evidence` and
+only `gene`, `indication`, `efo_id` (empty for a pair of several rows), `max_phase`, `is_ongoing`
+and `cluster_col` of the input; `return_matched_pairs` adds the `indication` each match supports
+(empty for a row left out at load); and `cluster_col` must be constant within a pair, as `gene`
+is.
 
 The similarity lookup **must be symmetric**: matching probes a single orientation, so every pair
 `(a, b)` needs `(b, a)` too, plus a self-similarity diagonal. Check one with
