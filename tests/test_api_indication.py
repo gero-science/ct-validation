@@ -165,7 +165,8 @@ def test_unique_indication_per_row_matches_no_column(
     similarity_lookup_df,
 ):
     plain = _fixture_trials(clinical_trials_df)
-    labelled = plain.assign(indication=[f"ind{i}" for i in range(len(plain))])
+    # Labels fall as efo_id rises, so sorting on the indication would reorder the matches.
+    labelled = plain.assign(indication=[f"ind{9 - i}" for i in range(len(plain))])
     kwargs = {
         "similarity_lookup": similarity_lookup_df,
         "return_trials": True,
