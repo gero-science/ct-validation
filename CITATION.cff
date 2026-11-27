@@ -3,7 +3,7 @@ message: "If you use this software, please cite it using the metadata below."
 type: software
 title: "ct-validation: an open framework for benchmarking target-indication evidence against clinical trial outcomes"
 version: 0.6.0
-date-released: 2026-11-09
+date-released: 2026-11-27
 identifiers:
   - type: doi
     value: 10.5281/zenodo.22901497
