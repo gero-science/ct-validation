@@ -1257,7 +1257,6 @@ savefig(fig, "s6_similarity_thresholds")
 
 # %%
 EFO_OBO = DATA / "mappings" / "efo_v3.93.0.obo"
-MESH_TO_EFO = DATA / "mappings" / "mesh_to_efo.tsv"
 MESH_DESCRIPTORS = DATA / "mappings" / "d2023.bin"
 # EFO:0000616 up to EFO 3.84; obsolete by 3.93, replaced by the MONDO term
 NEOPLASM = "MONDO:0005070"
@@ -1312,20 +1311,17 @@ def mesh_tree_descriptors(descriptor_path: Path, category: str) -> set[str]:
 
 EFO_NEOPLASM = descendants(load_obo_children(EFO_OBO), NEOPLASM)
 C04_DESCRIPTORS = mesh_tree_descriptors(MESH_DESCRIPTORS, "C04")
-crosswalk = pd.read_csv(MESH_TO_EFO, sep="\t")
-# C04 provenance of a Citeline id is read through the crosswalk: the targets of C04 descriptors.
-mesh_ui = crosswalk["curie_id"].str.removeprefix("MeSH:")
-C04_TARGETS = set(crosswalk.loc[mesh_ui.isin(C04_DESCRIPTORS), "mapped_curie"])
 print(
     f"EFO neoplasm branch: {len(EFO_NEOPLASM):,} terms; "
-    f"MeSH C04: {len(C04_DESCRIPTORS):,} descriptors, {len(C04_TARGETS):,} crosswalk targets",
+    f"MeSH C04: {len(C04_DESCRIPTORS):,} descriptors",
 )
 
 combined_ct = pd.read_parquet(CLINICAL_TRIALS)
-# A Citeline pair spans the ids of its indication, and is oncology when any of them is.
-citeline_oncology = (
+# A Citeline pair is oncology when its MeSH indication is in C04, or any of the ids the
+# indication spans is in the EFO branch.
+citeline_oncology = minikel_ct["indication"].isin(C04_DESCRIPTORS) | (
     minikel_ct["efo_id"]
-    .isin(EFO_NEOPLASM | C04_TARGETS)
+    .isin(EFO_NEOPLASM)
     .groupby([minikel_ct["gene"], minikel_ct["indication"]])
     .transform("any")
 )
