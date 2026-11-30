@@ -57,7 +57,11 @@ def parse_clinical_trials(
     indications_path: Path | None = None,
     efo: EfoOntology | None = None,
 ) -> pd.DataFrame:
-    """Parse Pharmaprojects programmes to censored gene-indication pairs."""
+    """Parse Pharmaprojects programmes to censored gene-indication pairs.
+
+    One row per (gene, indication, efo_id): `indication` is the MeSH id, which validate()
+    counts once however many EFO terms it maps to.
+    """
     log.info(f"Loading Pharmaprojects from {pharmaprojects_path}")
     pp = pd.read_csv(pharmaprojects_path, sep="\t", low_memory=False)
     log.info(f"Loaded {len(pp):,} programmes")
@@ -96,19 +100,21 @@ def parse_clinical_trials(
 
     # A pair is undetermined only when no programme concluded at its highest phase, so a
     # concluded failure there outranks a sibling programme still running.
-    result = pairs.groupby(["gene", "mapped_curie"], as_index=False).agg(
+    result = pairs.groupby(["gene", "indication_mesh_id", "mapped_curie"], as_index=False).agg(
         max_phase=("phase", "max"),
         max_phase_concluded=("phase_concluded", "max"),
     )
-    result = result.rename(columns={"mapped_curie": "efo_id"})
+    result = result.rename(columns={"mapped_curie": "efo_id", "indication_mesh_id": "indication"})
     result["is_ongoing"] = result["max_phase_concluded"] < result["max_phase"]
-    result = result[["gene", "efo_id", "max_phase", "is_ongoing"]]
+    result = result[["gene", "efo_id", "indication", "max_phase", "is_ongoing"]]
 
     ongoing = int(result["is_ongoing"].sum())
     share = f" ({100 * ongoing / len(result):.1f}%)" if len(result) else ""
+    n_pairs = len(result[["gene", "indication"]].drop_duplicates())
     log.info(
-        f"Result: {len(result):,} gene-indication pairs, {result['gene'].nunique():,} genes, "
-        f"undetermined at highest phase: {ongoing:,}{share}",
+        f"Result: {len(result):,} gene-indication-disease rows, {n_pairs:,} gene-indication "
+        f"pairs, {result['gene'].nunique():,} genes, "
+        f"rows undetermined at highest phase: {ongoing:,}{share}",
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)

@@ -73,9 +73,9 @@ def test_concluded_programme_outranks_active_sibling_at_the_same_phase(minikel, 
     pp, mapping, out = write_inputs(
         [
             _programme("GENE1", "D001", ccatnum=4, acat="Phase III"),
-            _programme("GENE1", "D002", ccatnum=4),
+            _programme("GENE1", "D001", ccatnum=4),
         ],
-        [("D001", "EFO:001"), ("D002", "EFO:001")],
+        [("D001", "EFO:001")],
     )
 
     result = minikel.parse_clinical_trials(pp, mapping, out)
@@ -89,9 +89,9 @@ def test_active_programme_above_a_concluded_one_stays_ongoing(minikel, write_inp
     pp, mapping, out = write_inputs(
         [
             _programme("GENE1", "D001", ccatnum=4, acat="Phase III"),
-            _programme("GENE1", "D002", ccatnum=3),
+            _programme("GENE1", "D001", ccatnum=3),
         ],
-        [("D001", "EFO:001"), ("D002", "EFO:001")],
+        [("D001", "EFO:001")],
     )
 
     result = minikel.parse_clinical_trials(pp, mapping, out)
@@ -100,8 +100,25 @@ def test_active_programme_above_a_concluded_one_stays_ongoing(minikel, write_inp
     assert result["is_ongoing"].tolist() == [True]
 
 
-def test_one_row_per_gene_indication_pair(minikel, write_inputs):
-    """A MeSH term mapping to several EFO terms yields one row per resulting pair."""
+def test_two_indications_on_one_efo_term_stay_two_pairs(minikel, write_inputs):
+    """Each MeSH indication keeps its own phase and status, as Minikel count them."""
+    pp, mapping, out = write_inputs(
+        [
+            _programme("GENE1", "D001", ccatnum=4, acat="Phase III"),
+            _programme("GENE1", "D002", ccatnum=3),
+        ],
+        [("D001", "EFO:001"), ("D002", "EFO:001")],
+    )
+
+    result = minikel.parse_clinical_trials(pp, mapping, out).sort_values("indication")
+
+    assert result["indication"].tolist() == ["D001", "D002"]
+    assert result["max_phase"].tolist() == [3, 2]
+    assert result["is_ongoing"].tolist() == [True, False]
+
+
+def test_one_row_per_efo_term_of_an_indication(minikel, write_inputs):
+    """A MeSH term mapping to several EFO terms yields one row per term, all naming it."""
     pp, mapping, out = write_inputs(
         [_programme("GENE1", "D001", ccatnum=3)],
         [("D001", "EFO:001"), ("D001", "MONDO:002")],
@@ -110,7 +127,24 @@ def test_one_row_per_gene_indication_pair(minikel, write_inputs):
     result = minikel.parse_clinical_trials(pp, mapping, out)
 
     assert sorted(result["efo_id"]) == ["EFO:001", "MONDO:002"]
-    assert not result.duplicated(subset=["gene", "efo_id"]).any()
+    assert result["indication"].tolist() == ["D001", "D001"]
+
+
+def test_indication_mapped_to_two_efo_terms_counts_once_in_validate(minikel, write_inputs):
+    """Matching either term supports the one pair the indication is."""
+    from ct_validation import validate
+
+    pp, mapping, out = write_inputs(
+        [_programme("GENE1", "D001", ccatnum=3), _programme("GENE2", "D002", ccatnum=2)],
+        [("D001", "EFO:001"), ("D001", "HP:001"), ("D002", "EFO:002")],
+    )
+    minikel.parse_clinical_trials(pp, mapping, out)
+    targets = pd.DataFrame({"gene": ["GENE1"], "efo_id": ["HP:001"]})
+
+    result = validate(clinical_trials=out, targets=targets)
+
+    row = result[result["phase_label"] == "I→II"].iloc[0]
+    assert (row["n_yes"], row["n_no"]) == (1, 1)
 
 
 def test_unmapped_indications_are_dropped(minikel, write_inputs):
@@ -314,18 +348,18 @@ def test_associations_match_the_targets_schema(minikel, write_associations):
 
 
 def test_obsolete_ids_collapse_onto_their_successor(minikel, write_inputs, efo_release):
-    """Two old ids replaced by one term become one pair, censored as one; dead ids drop."""
+    """Two old ids of one indication replaced by one term become one row; dead ids drop."""
     pp, mapping, out = write_inputs(
         [
             _programme("GENE1", "D001", ccatnum=4, acat="Phase III"),
-            _programme("GENE1", "D002", ccatnum=4),
             _programme("GENE1", "D003", ccatnum=5),
         ],
-        [("D001", "EFO:OLD1"), ("D002", "EFO:OLD2"), ("D003", "EFO:GONE")],
+        [("D001", "EFO:OLD1"), ("D001", "EFO:OLD2"), ("D003", "EFO:GONE")],
     )
 
     result = minikel.parse_clinical_trials(pp, mapping, out, efo=efo_release)
 
     assert result["efo_id"].tolist() == ["EFO:001"]
+    assert result["indication"].tolist() == ["D001"]
     assert result["max_phase"].tolist() == [3]
-    assert result["is_ongoing"].tolist() == [False]
+    assert result["is_ongoing"].tolist() == [True]

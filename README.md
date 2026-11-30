@@ -152,13 +152,13 @@ Two tools:
 <details>
 <summary><b>Input schemas</b></summary>
 
-| Input               | Columns                                                | Description                                                                                 |
-| ------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `clinical_trials`   | `gene`, `efo_id`, `max_phase`, `is_ongoing` (optional) | Target–indication pairs with highest phase reached, and whether that phase is still running |
-| `targets`           | `gene`, `efo_id`                                       | Gene–disease pairs with supporting evidence                                                 |
-| `similarity_lookup` | `efo_id_1`, `efo_id_2`, `similarity`                   | Pairwise EFO similarity, **symmetric with diagonal** (optional)                             |
-| `baseline_evidence` | `gene`, `efo_id`                                       | Baseline evidence for prioritized mode (optional)                                           |
-| `gene_universe`     | one gene per line (text file)                          | Restrict analysis to these genes (optional)                                                 |
+| Input               | Columns                                                                         | Description                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `clinical_trials`   | `gene`, `efo_id`, `max_phase`, `is_ongoing` (optional), `indication` (optional) | Target–indication pairs with highest phase reached, and whether that phase is still running |
+| `targets`           | `gene`, `efo_id`                                                                | Gene–disease pairs with supporting evidence                                                 |
+| `similarity_lookup` | `efo_id_1`, `efo_id_2`, `similarity`                                            | Pairwise EFO similarity, **symmetric with diagonal** (optional)                             |
+| `baseline_evidence` | `gene`, `efo_id`                                                                | Baseline evidence for prioritized mode (optional)                                           |
+| `gene_universe`     | one gene per line (text file)                                                   | Restrict analysis to these genes (optional)                                                 |
 
 All inputs accept Parquet paths or pandas DataFrames (except `gene_universe`, a text file or a
 Python set).
@@ -167,6 +167,10 @@ Python set).
 individually, so a repeated pair would inflate the denominators. `validate()` raises on duplicates
 rather than collapsing them, since only the caller knows what `max_phase` and `is_ongoing` should
 be for a merged row.
+
+An optional `indication` column names the source's own indication, for sources that map one
+indication to several disease ids. Each `(gene, indication)` then counts once, and rows are unique
+per `(gene, indication, efo_id)` — see _Counting each source indication once_ below.
 
 The similarity lookup **must be symmetric**: matching probes a single orientation, so every pair
 `(a, b)` needs `(b, a)` too, plus a self-similarity diagonal. Check one with
@@ -204,6 +208,10 @@ enrichment, matched = ctv.validate(..., return_matched_pairs=True)
 enrichment, trials, matched = ctv.validate(..., return_trials=True, return_matched_pairs=True)
 ```
 
+With an `indication` column, `trials` holds one row per pair — `gene`, `indication`, `efo_id`
+(empty for a pair of several rows), `max_phase`, `is_ongoing`, `cluster_col` and
+`has_genetic_evidence` — and `matched` names the indication of each match.
+
 The match-audit table can also be built on its own:
 
 ```python
@@ -213,13 +221,14 @@ matched = ctv.create_matched_pairs_df(
 )
 ```
 
-| Column       | Description                                              |
-| ------------ | -------------------------------------------------------- |
-| `gene`       | Gene symbol                                              |
-| `ct_efo_id`  | Disease on the clinical trial row                        |
-| `ge_efo_id`  | Supporting evidence disease                              |
-| `similarity` | Match score (`1.0` for exact matches)                    |
-| `match_type` | `exact` when `ct_efo_id == ge_efo_id`, else `similarity` |
+| Column       | Description                                                         |
+| ------------ | ------------------------------------------------------------------- |
+| `gene`       | Gene symbol                                                         |
+| `indication` | Source indication, from `validate()` when `clinical_trials` has one |
+| `ct_efo_id`  | Disease on the clinical trial row                                   |
+| `ge_efo_id`  | Supporting evidence disease                                         |
+| `similarity` | Match score (`1.0` for exact matches)                               |
+| `match_type` | `exact` when `ct_efo_id == ge_efo_id`, else `similarity`            |
 
 </details>
 
@@ -250,6 +259,24 @@ carries no trial status. A missing value reads as not-ongoing; non-boolean value
 `is_ongoing` is the caller's to define. The parsers in `scripts/` set it where nothing concluded
 at the pair's highest phase **and** that phase is below approval — reaching approval settles the
 outcome however many post-marketing trials are still recruiting.
+
+</details>
+
+<details>
+<summary><b>Counting each source indication once</b></summary>
+
+Some sources map one indication to several disease ids — MeSH "Diabetes Mellitus" to MONDO:0005015
+and HP:0000819 in the Minikel et al. table — and so repeat the pair once per id. When
+`clinical_trials` names the source's indication in an `indication` column, rows sharing `gene` and
+`indication` count as one pair:
+
+- matched on every `efo_id`, and supported when any of them matches;
+- at the highest `max_phase` of its rows;
+- ongoing unless a row at that phase has concluded;
+- left out as unmatchable only when none of its ids is in the similarity lookup.
+
+A row with a null indication counts on its own, as every row does without the column.
+`cluster_col` must be constant within a pair, as `gene` is.
 
 </details>
 

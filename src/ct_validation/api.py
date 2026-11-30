@@ -151,16 +151,17 @@ def _load_clinical_trials(clinical_trials: pd.DataFrame | str | Path) -> pd.Data
 
     ct = ct[ct["gene"].notna() & ct["efo_id"].notna() & ct["max_phase"].notna()]
 
-    # Rows are counted individually, so a repeated pair inflates n. Refuse rather than
-    # collapse: only the caller knows what max_phase and is_ongoing mean for a merged row.
-    duplicated = ct.duplicated(subset=["gene", "efo_id"])
+    # A repeated row inflates n. Refuse rather than collapse: only the caller knows what
+    # max_phase and is_ongoing mean for a merged row. Two indications may share an efo_id,
+    # so with the column a row is keyed by all three.
+    key = ["gene", "indication", "efo_id"] if "indication" in ct.columns else ["gene", "efo_id"]
+    duplicated = ct.duplicated(subset=key)
     if duplicated.any():
         examples = ", ".join(
-            f"{gene}/{efo_id}"
-            for gene, efo_id in ct.loc[duplicated, ["gene", "efo_id"]].head(3).to_numpy()
+            "/".join(map(str, row)) for row in ct.loc[duplicated, key].head(3).to_numpy()
         )
         raise ValueError(
-            f"clinical_trials has {int(duplicated.sum()):,} duplicate (gene, efo_id) rows "
+            f"clinical_trials has {int(duplicated.sum()):,} duplicate ({', '.join(key)}) rows "
             f"(e.g. {examples}); aggregate to one row per pair before validating",
         )
 
@@ -188,6 +189,83 @@ def _load_clinical_trials(clinical_trials: pd.DataFrame | str | Path) -> pd.Data
     return ct.assign(
         is_ongoing=ct["is_ongoing"].astype("boolean").fillna(value=False).astype(bool),
     )
+
+
+def _pair_codes(ct: pd.DataFrame) -> np.ndarray | None:
+    """
+    Number each row by the gene-indication pair it counts towards, in order of appearance.
+
+    A source mapping one indication to several efo_ids repeats the pair once per id, so rows
+    sharing gene and indication are one pair. A row without an indication is a pair of its own.
+    None when clinical_trials has no indication column.
+    """
+    if "indication" not in ct.columns:
+        return None
+    gene = pd.factorize(ct["gene"])[0]
+    indication, labels = pd.factorize(ct["indication"])
+    n_labelled = (gene.max(initial=-1) + 1) * len(labels)
+    # factorize gives a missing indication -1; such rows get codes past every labelled pair.
+    key = np.where(
+        indication >= 0,
+        gene * len(labels) + indication,
+        n_labelled + np.arange(len(ct)),
+    )
+    return pd.factorize(key)[0]
+
+
+def _any_per_pair(flags: np.ndarray, codes: np.ndarray, n_pairs: int) -> np.ndarray:
+    """Whether any row of each pair is flagged."""
+    return np.bincount(codes, weights=flags, minlength=n_pairs) > 0
+
+
+@dataclass
+class _IndicationPairs:
+    """Clinical trials collapsed to one row per gene-indication pair."""
+
+    pairs: pd.DataFrame
+    pair_of_row: np.ndarray
+
+
+def _collapse_indications(
+    ct: pd.DataFrame,
+    cluster_col: str | None,
+) -> _IndicationPairs | None:
+    """
+    Collapse the rows of each gene-indication pair into the one row enrichment counts.
+
+    The pair reaches the highest phase any of its rows does, and is ongoing unless a row at
+    that phase has concluded, the parsers' rule for merging programmes. A pair of several
+    rows has no single efo_id, so its efo_id is left empty. None when clinical_trials has no
+    indication column.
+    """
+    codes = _pair_codes(ct)
+    if codes is None:
+        return None
+
+    # A pair is resampled as one block, so it cannot sit in two clusters.
+    if cluster_col is not None:
+        n_clusters = ct[cluster_col].groupby(codes).nunique(dropna=False)
+        if (n_clusters > 1).any():
+            example = ct.loc[codes == n_clusters.idxmax(), ["gene", "indication"]].iloc[0]
+            raise ValueError(
+                f"cluster_col={cluster_col!r} takes several values within the pair "
+                f"{example['gene']}/{example['indication']}; each gene-indication pair must "
+                "belong to one cluster",
+            )
+
+    # codes run in order of appearance, so the first rows come out in that order too.
+    _, first, n_rows = np.unique(codes, return_index=True, return_counts=True)
+    columns = ["gene", "indication", "efo_id", "max_phase", "is_ongoing", cluster_col]
+    pairs = ct.iloc[first][list(dict.fromkeys(c for c in columns if c in ct.columns))]
+
+    top = ct["max_phase"].groupby(codes).max()
+    pairs = pairs.assign(max_phase=top.array, efo_id=pairs["efo_id"].where(n_rows == 1))
+    if "is_ongoing" in ct.columns:
+        at_top = ct["max_phase"].to_numpy("float64") == top.to_numpy("float64")[codes]
+        concluded_at_top = at_top & ~ct["is_ongoing"].to_numpy(bool)
+        pairs = pairs.assign(is_ongoing=~_any_per_pair(concluded_at_top, codes, len(first)))
+
+    return _IndicationPairs(pairs.reset_index(drop=True), codes)
 
 
 def _is_arrow_string(dtype) -> bool:
@@ -238,6 +316,13 @@ def _lookup_ids(
     ).df()[column]
 
 
+def _most_frequent(ids: pd.Series) -> str:
+    """The three most frequent ids, for a message."""
+    # vc > 0 skips unused categories of a categorical efo_id.
+    vc = ids.value_counts()
+    return ", ".join(vc[vc > 0].index[:3])
+
+
 def _drop_unmatchable_diseases(
     ct: pd.DataFrame,
     similarity_lookup: _DataInput | None,
@@ -247,7 +332,8 @@ def _drop_unmatchable_diseases(
     Leave out clinical-trial pairs whose efo_id is absent from similarity_lookup.
 
     Matching joins clinical trials on the lookup's efo_id_2, so such a pair cannot be
-    compared with any evidence.
+    compared with any evidence. A gene-indication pair is left out only when none of its
+    efo_ids is in the lookup, and then with all its rows.
     """
     if similarity_lookup is None:
         return ct
@@ -257,21 +343,29 @@ def _drop_unmatchable_diseases(
     if not unmatchable.any():
         return ct
 
-    # vc > 0 skips unused categories of a categorical efo_id.
-    vc = ct.loc[unmatchable, "efo_id"].value_counts()
-    examples = ", ".join(vc[vc > 0].index[:3])
     if unmatchable.all():
         lookup_examples = ", ".join(sorted(lookup_ids)[:3])
         raise ValueError(
-            f"clinical_trials has no efo_id present in similarity_lookup (e.g. {examples}; "
+            "clinical_trials has no efo_id present in similarity_lookup "
+            f"(e.g. {_most_frequent(ct.loc[unmatchable, 'efo_id'])}; "
             f"the lookup has {lookup_examples}); check that both use the same id format, "
             "e.g. EFO:0000270 rather than EFO_0000270",
         )
 
-    n_dropped = int(unmatchable.sum())
+    codes = _pair_codes(ct)
+    if codes is None:
+        n_pairs, n_dropped, absent = len(ct), int(unmatchable.sum()), "an efo_id absent"
+    else:
+        matchable = _any_per_pair(~unmatchable.to_numpy(), codes, codes.max() + 1)
+        unmatchable = pd.Series(~matchable[codes], index=ct.index)
+        if not unmatchable.any():
+            return ct
+        n_pairs, n_dropped, absent = len(matchable), int((~matchable).sum()), "only efo_ids absent"
+
+    examples = _most_frequent(ct.loc[unmatchable, "efo_id"])
     warnings.warn(
-        f"clinical_trials: {n_dropped:,} of {len(ct):,} pairs ({n_dropped / len(ct):.1%}) "
-        f"have an efo_id absent from similarity_lookup (e.g. {examples}) and are left out: "
+        f"clinical_trials: {n_dropped:,} of {n_pairs:,} pairs ({n_dropped / n_pairs:.1%}) "
+        f"have {absent} from similarity_lookup (e.g. {examples}) and are left out: "
         "no evidence can match them, so they belong to neither group. Silence this with "
         "warnings.filterwarnings('ignore', category=UnmatchableDiseaseWarning).",
         UnmatchableDiseaseWarning,
@@ -350,7 +444,7 @@ def _prepare_clinical_trials(
     ct: pd.DataFrame,
     target_pairs: set[tuple[str, str]],
     baseline_pairs: set[tuple[str, str]],
-    gene_universe: set[str] | None = None,
+    indication_pairs: _IndicationPairs | None = None,
 ) -> pd.DataFrame:
     """
     Annotate loaded clinical trials with genetic evidence for enrichment.
@@ -359,20 +453,39 @@ def _prepare_clinical_trials(
     - True = YES group (has matching targets)
     - False = NO group (no targets AND no baseline)
 
-    Rows with baseline-only support are filtered out.
+    Rows with baseline-only support are filtered out. With indication_pairs, the rows
+    are its pairs, each supported when any of its efo_ids is.
     """
-    if gene_universe is not None:
-        ct = ct[ct["gene"].isin(gene_universe)]
-
     # .array: pandas 2 fails to build the index from a Series of Arrow dictionary dtype.
     keys = pd.MultiIndex.from_arrays([ct["gene"].array, ct["efo_id"].array])
     has_target = keys.isin(list(target_pairs))
     has_baseline = keys.isin(list(baseline_pairs))
 
+    if indication_pairs is not None:
+        ct = indication_pairs.pairs
+        codes = indication_pairs.pair_of_row
+        has_target = _any_per_pair(has_target, codes, len(ct))
+        has_baseline = _any_per_pair(has_baseline, codes, len(ct))
+
     ct = ct.assign(has_genetic_evidence=has_target, _has_baseline=has_baseline)
     ct = ct[ct["has_genetic_evidence"] | ~ct["_has_baseline"]]
 
     return ct.drop(columns=["_has_baseline"])
+
+
+def _name_indications(matched: pd.DataFrame, ct: pd.DataFrame) -> pd.DataFrame:
+    """
+    Add the indication each match supports; an efo_id under two indications supports both.
+
+    A left merge keeps the matches of rows left out at load, as without the column, and the
+    order matching sorted them in; such a match has no indication.
+    """
+    rows = ct[["gene", "efo_id", "indication"]].rename(columns={"efo_id": "ct_efo_id"})
+    named = matched.merge(rows, on=["gene", "ct_efo_id"], how="left")
+    # merge turns keys whose dtypes differ between the frames, such as categoricals, to object
+    named = named.astype({key: matched[key].dtype for key in ("gene", "ct_efo_id")})
+    columns = ["gene", "indication", "ct_efo_id", "ge_efo_id", "similarity", "match_type"]
+    return named[columns]
 
 
 def _pack_validation_result(
@@ -430,10 +543,16 @@ def validate(
        - NO: clinical trials without targets AND without baseline_evidence
 
     Input Schemas:
-        clinical_trials: gene, efo_id, max_phase [, is_ongoing]
+        clinical_trials: gene, efo_id, max_phase [, is_ongoing] [, indication]
             Unique gene-indication pairs with max phase reached. is_ongoing censors a pair
             still running below phase_to from that transition; without the column nothing
             is censored and a MissingOngoingWarning is issued.
+            indication names the source's own indication, for sources that map one
+            indication to several efo_ids. Rows sharing gene and indication are then one
+            pair: matched on every efo_id and supported if any matches, at the highest
+            max_phase of its rows, and ongoing unless a row at that phase is not. Rows are
+            unique per (gene, indication, efo_id); one with a missing indication is a pair
+            of its own, as without the column.
         targets: gene, efo_id
             Gene-indication pairs with supporting genetic evidence.
             Pass a list of DataFrames/paths for batch validation.
@@ -470,6 +589,7 @@ def validate(
         cluster_col: Column of clinical_trials to resample as blocks (typically "gene")
             for a secondary bootstrap CI on both ratios, since Katz and Woolf assume
             independent rows and run narrow when one gene spans many indications.
+            With an indication column it must be constant within each pair.
             None (default) skips the bootstrap.
         bootstrap_replicates: Resampling draws behind those intervals (default 10,000).
             The percentile bounds carry Monte Carlo error of their own, falling as
@@ -482,6 +602,10 @@ def validate(
         (enrichment), (enrichment, trials), (enrichment, matched_pairs),
         or (enrichment, trials, matched_pairs).
         List of targets: list of the above, one per target set.
+        trials holds the pairs counted, with has_genetic_evidence. With an indication
+        column it has one row per pair: gene, indication, efo_id (empty for a pair of
+        several rows), max_phase, is_ongoing and cluster_col; matched_pairs then names
+        the indication of each match, empty for a row left out at load.
     """
     batch = isinstance(targets, list)
 
@@ -523,6 +647,9 @@ def validate(
     con = duckdb.connect()
 
     ct_all = _drop_unmatchable_diseases(ct_all, p.similarity_lookup, con)
+    if gu is not None:
+        ct_all = ct_all[ct_all["gene"].isin(gu)]
+    indication_pairs = _collapse_indications(ct_all, cluster_col)
 
     if p.similarity_lookup is not None:
         # Clinical trials are covered by _drop_unmatchable_diseases
@@ -567,6 +694,8 @@ def validate(
                 con=con,
             )
             target_pairs = set(zip(matched_pairs_df["gene"], matched_pairs_df["ct_efo_id"]))
+            if indication_pairs is not None:
+                matched_pairs_df = _name_indications(matched_pairs_df, ct_all)
         else:
             matched_pairs_df = None
             target_pairs = create_matched_pairs_set(
@@ -582,7 +711,7 @@ def validate(
             ct=ct_all,
             target_pairs=target_pairs,
             baseline_pairs=baseline_pairs,
-            gene_universe=gu,
+            indication_pairs=indication_pairs,
         )
 
         enrichment = calculate_all_enrichments(

@@ -1,5 +1,6 @@
 """Tests for CLI."""
 
+import pandas as pd
 import pytest
 from ct_validation.cli import cli
 from typer.testing import CliRunner
@@ -163,3 +164,36 @@ def test_cli_phase_transitions(runner, tmp_config_yaml, tmp_path):
     assert result.exit_code == 0
     assert "I→II" in result.output
     assert "II→III" in result.output
+
+
+def test_cli_counts_a_two_id_indication_once(runner, tmp_path):
+    """Rows sharing gene and indication are one pair in the saved enrichment."""
+    ct_path, ge_path = tmp_path / "ct.parquet", tmp_path / "ge.parquet"
+    pd.DataFrame(
+        {
+            "gene": ["G1", "G1", "G2"],
+            "indication": ["breast", "breast", "lung"],
+            "efo_id": ["M1", "H1", "M2"],
+            "max_phase": [2, 2, 1],
+            "is_ongoing": [False, False, False],
+        },
+    ).to_parquet(ct_path)
+    pd.DataFrame({"gene": ["G1"], "efo_id": ["M1"]}).to_parquet(ge_path)
+
+    result = runner.invoke(
+        cli,
+        [
+            "--clinical-trials",
+            str(ct_path),
+            "--targets",
+            str(ge_path),
+            "--output-dir",
+            str(tmp_path),
+            "--phase-transitions",
+            "1,2",
+        ],
+    )
+
+    assert result.exit_code == 0
+    saved = pd.read_parquet(tmp_path / "enrichment_results.parquet")
+    assert saved[["n_yes", "n_no"]].iloc[0].tolist() == [1, 1]
