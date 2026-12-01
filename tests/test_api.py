@@ -1249,6 +1249,87 @@ def test_path_target_after_dataframe_target_matches_like_path_target_alone(
     pd.testing.assert_frame_equal(mixed[1], alone, check_exact=True)
 
 
+_NO_MATCH_TARGETS = pd.DataFrame({"gene": ["Z"], "efo_id": ["EFO:1"]})
+_TWO_ID_LOOKUP = pd.DataFrame(
+    {"efo_id_1": ["EFO:1", "EFO:2"], "efo_id_2": ["EFO:1", "EFO:2"], "similarity": [0.9, 0.9]},
+)
+
+
+def _validate_with_lookup(**kwargs):
+    kw = {**_FOUR_PAIRS_KW, "similarity_lookup": _ONE_ID_LOOKUP, **kwargs}
+    return _run_quiet(**kw)
+
+
+def _assert_nothing_matched(result, reference):
+    assert (result["n_yes"] == 0).all()
+    assert result["n_no"].tolist() == reference["n_no"].tolist()
+
+
+def test_zero_row_targets_with_lookup_match_nothing():
+    result = _validate_with_lookup(targets=_pairs("A").iloc[:0])
+
+    _assert_nothing_matched(result, _validate_with_lookup(targets=_NO_MATCH_TARGETS))
+
+
+def test_zero_row_baseline_with_lookup_matches_nothing():
+    result = _validate_with_lookup(
+        targets=_NO_MATCH_TARGETS,
+        baseline_evidence=_pairs("A").iloc[:0],
+    )
+
+    _assert_nothing_matched(result, _validate_with_lookup(targets=_NO_MATCH_TARGETS))
+
+
+def test_threshold_above_every_lookup_value_matches_nothing():
+    result = _validate_with_lookup(
+        targets=_pairs("A", "B"),
+        similarity_lookup=_TWO_ID_LOOKUP,
+        similarity_threshold=1.01,
+    )
+
+    _assert_nothing_matched(result, _validate_with_lookup(targets=_NO_MATCH_TARGETS))
+
+
+def _ct_with_source(sources):
+    n = len(sources)
+    return pd.DataFrame(
+        {
+            "gene": ["A", "B", "C"][:n],
+            "efo_id": ["EFO:1"] * n,
+            "max_phase": [4, 1, 2][:n],
+            "source": sources,
+        },
+    )
+
+
+def _validate_ct(ct, tmp_path, as_path):
+    if as_path:
+        path = tmp_path / "ct.parquet"
+        ct.to_parquet(path)
+        ct = path
+    return _run_quiet(clinical_trials=ct, targets=_pairs("A"), phase_transitions=[(1, 4)])
+
+
+@pytest.mark.parametrize("as_path", [False, True])
+@pytest.mark.parametrize("sources", [["x", "y"], ["x", "y", None]])
+def test_clinical_trials_with_several_sources_raises(tmp_path, sources, as_path):
+    with pytest.raises(ValueError, match="source"):
+        _validate_ct(_ct_with_source(sources), tmp_path, as_path)
+
+
+@pytest.mark.parametrize("as_path", [False, True])
+@pytest.mark.parametrize("sources", [["x", "x"], ["x", "x", None], ["x", None]])
+def test_clinical_trials_with_one_source_is_accepted(tmp_path, sources, as_path):
+    assert len(_validate_ct(_ct_with_source(sources), tmp_path, as_path)) > 0
+
+
+@pytest.mark.parametrize("as_path", [False, True])
+def test_clinical_trials_without_source_column_is_accepted(tmp_path, as_path):
+    ct = _ct_with_source(["x", "x"]).drop(columns="source")
+
+    assert len(_validate_ct(ct, tmp_path, as_path)) > 0
+
+
 def test_path_target_with_dataframe_baseline_matches_dataframe_target(tmp_path):
     path_target = tmp_path / "t.parquet"
     target = _pairs("B", "C")
