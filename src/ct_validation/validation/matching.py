@@ -21,16 +21,6 @@ def _setup_source(
         conn.read_parquet(str(data)).create_view(name, replace=True)
 
 
-def _has_empty_frame(*inputs: pd.DataFrame | str | Path | None) -> bool:
-    """
-    True when any input is a zero-row DataFrame, which can match nothing.
-
-    duckdb types the object columns of such a frame as NULL, which a materialized CTE stores as
-    INTEGER and then fails to compare with string ids.
-    """
-    return any(isinstance(data, pd.DataFrame) and len(data) == 0 for data in inputs)
-
-
 def get_expanded_disease_set(
     efo_ids: set[str] | list[str],
     similarity_pairs: pd.DataFrame | str | Path,
@@ -85,11 +75,6 @@ def create_matched_pairs_set(
     If similarity_pairs is None, performs exact matching on (gene, efo_id).
     If con is provided, it is reused (caller owns lifecycle).
     """
-    if similarity_pairs is not None and _has_empty_frame(
-        genetic_evidence, clinical_trials, similarity_pairs
-    ):
-        return set()
-
     owned = con is None
     conn = con or duckdb.connect()
 
@@ -105,22 +90,22 @@ def create_matched_pairs_set(
     if similarity_pairs is not None:
         _setup_source(conn, "sim", similarity_pairs)
         # Evidence goes through the lookup first: from the trial table, a low threshold fans
-        # out every trial row before the evidence prunes them. MATERIALIZED keeps duckdb from
-        # inlining the CTE and planning from the trial table again.
+        # out every trial row before the evidence prunes them. duckdb does not reorder joins
+        # across the DISTINCT, and the semi-join drops evidence genes no trial has before the
+        # fan-out.
         # sql — single-direction probe; correct on the required symmetric lookup
         # (validate once with check_similarity_lookup).
         query = f"""
-            WITH reach AS MATERIALIZED (
-                SELECT DISTINCT ge.gene, sim.efo_id_2 AS efo_id
-                FROM ge
-                INNER JOIN sim ON sim.efo_id_1 = ge.efo_id AND sim.similarity >= $threshold
-                WHERE ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
-                  AND CAST(ge.gene AS VARCHAR) IN (SELECT CAST(gene AS VARCHAR) FROM ct)
-            )
             SELECT DISTINCT ct.gene, ct.efo_id
             FROM ct
             {gu_join}
-            INNER JOIN reach ON ct.gene = reach.gene AND ct.efo_id = reach.efo_id
+            INNER JOIN (
+                SELECT DISTINCT ge.gene, sim.efo_id_2 AS efo_id
+                FROM ge
+                SEMI JOIN ct AS trial_genes ON trial_genes.gene = ge.gene
+                INNER JOIN sim ON sim.efo_id_1 = ge.efo_id AND sim.similarity >= $threshold
+                WHERE ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
+            ) AS reach ON ct.gene = reach.gene AND ct.efo_id = reach.efo_id
             WHERE ct.gene IS NOT NULL AND ct.efo_id IS NOT NULL
         """
         result = conn.execute(query, {"threshold": similarity_threshold}).fetchall()
@@ -157,12 +142,6 @@ def create_matched_pairs_df(
     Columns: gene, ct_efo_id, ge_efo_id, similarity, match_type
     (match_type is ``exact`` when ct_efo_id equals ge_efo_id, else ``similarity``).
     """
-    if similarity_pairs is not None and _has_empty_frame(
-        genetic_evidence, clinical_trials, similarity_pairs
-    ):
-        columns = ["gene", "ct_efo_id", "ge_efo_id", "similarity", "match_type"]
-        return pd.DataFrame(columns=columns).astype({"similarity": "float64"})
-
     owned = con is None
     conn = con or duckdb.connect()
 
@@ -180,17 +159,6 @@ def create_matched_pairs_df(
         # Evidence first, as in create_matched_pairs_set.
         # sql — single-direction probe; correct on the required symmetric lookup.
         query = f"""
-            WITH reach AS MATERIALIZED (
-                SELECT DISTINCT
-                    ge.gene,
-                    ge.efo_id AS ge_efo_id,
-                    sim.efo_id_2 AS ct_efo_id,
-                    sim.similarity
-                FROM ge
-                INNER JOIN sim ON sim.efo_id_1 = ge.efo_id AND sim.similarity >= $threshold
-                WHERE ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
-                  AND CAST(ge.gene AS VARCHAR) IN (SELECT CAST(gene AS VARCHAR) FROM ct)
-            )
             SELECT DISTINCT
                 ct.gene,
                 ct.efo_id AS ct_efo_id,
@@ -200,7 +168,17 @@ def create_matched_pairs_df(
                     AS match_type
             FROM ct
             {gu_join}
-            INNER JOIN reach ON ct.gene = reach.gene AND ct.efo_id = reach.ct_efo_id
+            INNER JOIN (
+                SELECT DISTINCT
+                    ge.gene,
+                    ge.efo_id AS ge_efo_id,
+                    sim.efo_id_2 AS ct_efo_id,
+                    sim.similarity
+                FROM ge
+                SEMI JOIN ct AS trial_genes ON trial_genes.gene = ge.gene
+                INNER JOIN sim ON sim.efo_id_1 = ge.efo_id AND sim.similarity >= $threshold
+                WHERE ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
+            ) AS reach ON ct.gene = reach.gene AND ct.efo_id = reach.ct_efo_id
             WHERE ct.gene IS NOT NULL AND ct.efo_id IS NOT NULL
         """
         df = conn.execute(query, {"threshold": similarity_threshold}).df()
