@@ -101,23 +101,26 @@ _LOOKUP = pd.DataFrame({"efo_id_1": ["E1"], "efo_id_2": ["E1"], "similarity": [1
 
 _EMPTY_CASES = {
     "evidence": (_EMPTY_OBJECT_EVIDENCE, _TWO_TRIALS, _LOOKUP),
+    "evidence from empty lists": (pd.DataFrame({"gene": [], "efo_id": []}), _TWO_TRIALS, _LOOKUP),
     "trials": (_EVIDENCE, _TWO_TRIALS.iloc[:0], _LOOKUP),
     "lookup": (_EVIDENCE, _TWO_TRIALS, _LOOKUP.iloc[:0]),
 }
 
 
+@pytest.mark.parametrize("gene_universe", [None, {"A"}])
 @pytest.mark.parametrize("case", _EMPTY_CASES)
-def test_set_with_lookup_and_empty_input_is_empty(case):
+def test_set_with_lookup_and_empty_input_is_empty(case, gene_universe):
     ge, ct, sim = _EMPTY_CASES[case]
 
-    assert create_matched_pairs_set(ge, ct, sim, similarity_threshold=0.8) == set()
+    assert create_matched_pairs_set(ge, ct, sim, 0.8, gene_universe) == set()
 
 
+@pytest.mark.parametrize("gene_universe", [None, {"A"}])
 @pytest.mark.parametrize("case", _EMPTY_CASES)
-def test_df_with_lookup_and_empty_input_is_empty_with_columns(case):
+def test_df_with_lookup_and_empty_input_is_empty_with_columns(case, gene_universe):
     ge, ct, sim = _EMPTY_CASES[case]
 
-    result = create_matched_pairs_df(ge, ct, sim, similarity_threshold=0.8)
+    result = create_matched_pairs_df(ge, ct, sim, 0.8, gene_universe)
 
     assert len(result) == 0
     assert list(result.columns) == ["gene", "ct_efo_id", "ge_efo_id", "similarity", "match_type"]

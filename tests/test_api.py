@@ -1265,10 +1265,17 @@ def _assert_nothing_matched(result, reference):
     assert result["n_no"].tolist() == reference["n_no"].tolist()
 
 
-def test_zero_row_targets_with_lookup_match_nothing():
-    result = _validate_with_lookup(targets=_pairs("A").iloc[:0])
+@pytest.mark.parametrize(
+    "targets",
+    [_pairs("A").iloc[:0], pd.DataFrame({"gene": [], "efo_id": []})],
+    ids=["filtered", "empty lists"],
+)
+@pytest.mark.parametrize("gene_universe", [None, {"A", "B", "C", "D"}])
+def test_zero_row_targets_with_lookup_match_nothing(targets, gene_universe):
+    result = _validate_with_lookup(targets=targets, gene_universe=gene_universe)
 
-    _assert_nothing_matched(result, _validate_with_lookup(targets=_NO_MATCH_TARGETS))
+    reference = _validate_with_lookup(targets=_NO_MATCH_TARGETS, gene_universe=gene_universe)
+    _assert_nothing_matched(result, reference)
 
 
 def test_zero_row_baseline_with_lookup_matches_nothing():
