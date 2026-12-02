@@ -172,10 +172,6 @@ An optional `indication` column names the source's own indication, for sources t
 indication to several disease ids. Each `(gene, indication)` then counts once, and rows are unique
 per `(gene, indication, efo_id)` — see _Counting each source indication once_ below.
 
-Use one source per call. With `indication`, rows from several sources count a gene–disease pair
-once per source label, and sources spell labels differently ("Alzheimer's disease", "Alzheimer
-Disease", "Alzheimer disease"), so the duplicate check cannot catch it.
-
 The similarity lookup **must be symmetric**: matching probes a single orientation, so every pair
 `(a, b)` needs `(b, a)` too, plus a self-similarity diagonal. Check one with
 `ctv.check_similarity_lookup(sim)`, or pass `check_similarity=True` to `validate()`; it raises
