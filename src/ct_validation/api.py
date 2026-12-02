@@ -151,17 +151,6 @@ def _load_clinical_trials(clinical_trials: pd.DataFrame | str | Path) -> pd.Data
 
     ct = ct[ct["gene"].notna() & ct["efo_id"].notna() & ct["max_phase"].notna()]
 
-    # Two sources can report one pair under differently spelled indications, which the
-    # duplicate check below cannot see.
-    if "source" in ct.columns:
-        sources = sorted(map(str, ct["source"].dropna().unique()))
-        if len(sources) > 1:
-            shown = ", ".join(sources[:5]) + (", ..." if len(sources) > 5 else "")
-            raise ValueError(
-                f"clinical_trials mixes {len(sources)} sources in its 'source' column "
-                f"({shown}): a pair reported by several sources would count once per source",
-            )
-
     # A repeated row inflates n. Refuse rather than collapse: only the caller knows what
     # max_phase and is_ongoing mean for a merged row. Two indications may share an efo_id,
     # so with the column a row is keyed by all three.
@@ -554,7 +543,7 @@ def validate(
        - NO: clinical trials without targets AND without baseline_evidence
 
     Input Schemas:
-        clinical_trials: gene, efo_id, max_phase [, is_ongoing] [, indication] [, source]
+        clinical_trials: gene, efo_id, max_phase [, is_ongoing] [, indication]
             Unique gene-indication pairs with max phase reached. is_ongoing censors a pair
             still running below phase_to from that transition; without the column nothing
             is censored and a MissingOngoingWarning is issued.
@@ -564,8 +553,6 @@ def validate(
             max_phase of its rows, and ongoing unless a row at that phase is not. Rows are
             unique per (gene, indication, efo_id); one with a missing indication is a pair
             of its own, as without the column.
-            source names where a row comes from; more than one value raises, since two
-            sources can report one pair under differently spelled indications.
         targets: gene, efo_id
             Gene-indication pairs with supporting genetic evidence.
             Pass a list of DataFrames/paths for batch validation.

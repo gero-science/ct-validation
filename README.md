@@ -154,7 +154,7 @@ Two tools:
 
 | Input               | Columns                                                                         | Description                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `clinical_trials`   | `gene`, `efo_id`, `max_phase`, `is_ongoing` (optional), `indication` (optional), `source` (optional) | Target–indication pairs with highest phase reached, and whether that phase is still running |
+| `clinical_trials`   | `gene`, `efo_id`, `max_phase`, `is_ongoing` (optional), `indication` (optional) | Target–indication pairs with highest phase reached, and whether that phase is still running |
 | `targets`           | `gene`, `efo_id`                                                                | Gene–disease pairs with supporting evidence                                                 |
 | `similarity_lookup` | `efo_id_1`, `efo_id_2`, `similarity`                                            | Pairwise EFO similarity, **symmetric with diagonal** (optional)                             |
 | `baseline_evidence` | `gene`, `efo_id`                                                                | Baseline evidence for prioritized mode (optional)                                           |
@@ -172,9 +172,9 @@ An optional `indication` column names the source's own indication, for sources t
 indication to several disease ids. Each `(gene, indication)` then counts once, and rows are unique
 per `(gene, indication, efo_id)` — see _Counting each source indication once_ below.
 
-An optional `source` column names where each row comes from, and `validate()` raises when it holds
-more than one value. Two sources can report the same pair under differently spelled indications,
-which the duplicate check cannot see, so the pair would count once per source.
+Use one source per call. With `indication`, rows from several sources count a gene–disease pair
+once per source label, and sources spell labels differently ("Alzheimer's disease", "Alzheimer
+Disease", "Alzheimer disease"), so the duplicate check cannot catch it.
 
 The similarity lookup **must be symmetric**: matching probes a single orientation, so every pair
 `(a, b)` needs `(b, a)` too, plus a self-similarity diagonal. Check one with

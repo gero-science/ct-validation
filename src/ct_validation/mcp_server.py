@@ -82,7 +82,6 @@ def ct_validate(
             gene and indication count as one pair, supported if any of their efo_ids
             matches, at their highest max_phase, and ongoing unless a row at that phase is
             not. A null indication counts per row.
-            source is optional and names where a row comes from; more than one value raises.
         targets: Genetic evidence for gene-indication pairs.
             File path to parquet, or list of {"gene": str, "efo_id": str}.
         similarity_lookup: EFO semantic similarity pairs (optional).
