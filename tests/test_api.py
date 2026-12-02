@@ -1297,6 +1297,24 @@ def test_threshold_above_every_lookup_value_matches_nothing():
     _assert_nothing_matched(result, _validate_with_lookup(targets=_NO_MATCH_TARGETS))
 
 
+@pytest.mark.parametrize("dtype", [None, "string[python]", "string[pyarrow]"])
+def test_zero_row_targets_report_matches_like_targets_that_match_nothing(dtype):
+    ct = _FOUR_PAIRS_CT.assign(indication=["I1", "I1", "I2", "I2"])
+    if dtype:
+        ct = ct.astype(dict.fromkeys(["gene", "efo_id", "indication"], dtype))
+    kw = {
+        **_FOUR_PAIRS_KW,
+        "clinical_trials": ct,
+        "similarity_lookup": _ONE_ID_LOOKUP,
+        "return_matched_pairs": True,
+    }
+
+    _, empty = _run_quiet(targets=_pairs("A").iloc[:0], **kw)
+    _, no_match = _run_quiet(targets=_NO_MATCH_TARGETS, **kw)
+
+    pd.testing.assert_frame_equal(empty, no_match)
+
+
 def test_path_target_with_dataframe_baseline_matches_dataframe_target(tmp_path):
     path_target = tmp_path / "t.parquet"
     target = _pairs("B", "C")

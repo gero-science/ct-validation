@@ -38,7 +38,11 @@ def _empty_matches(
     """Zero-row matches typed like the inputs, so callers can merge them back on the trials."""
 
     def dtype(data: pd.DataFrame | str | Path, column: str):
-        return data[column].dtype if isinstance(data, pd.DataFrame) else object
+        # duckdb returns string columns as object, but float64 and category as they came.
+        if not isinstance(data, pd.DataFrame) or column not in data.columns:
+            return object
+        column_dtype = data[column].dtype
+        return object if pd.api.types.is_string_dtype(column_dtype) else column_dtype
 
     return pd.DataFrame(
         {

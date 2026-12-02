@@ -102,6 +102,7 @@ _LOOKUP = pd.DataFrame({"efo_id_1": ["E1"], "efo_id_2": ["E1"], "similarity": [1
 _EMPTY_CASES = {
     "evidence": (_EMPTY_OBJECT_EVIDENCE, _TWO_TRIALS, _LOOKUP),
     "evidence from empty lists": (pd.DataFrame({"gene": [], "efo_id": []}), _TWO_TRIALS, _LOOKUP),
+    "evidence without columns": (pd.DataFrame(), _TWO_TRIALS, _LOOKUP),
     "trials": (_EVIDENCE, _TWO_TRIALS.iloc[:0], _LOOKUP),
     "lookup": (_EVIDENCE, _TWO_TRIALS, _LOOKUP.iloc[:0]),
 }
