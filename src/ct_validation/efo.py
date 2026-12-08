@@ -1,4 +1,4 @@
-"""EFO ontology terms, and remapping of obsolete ids through `replaced_by`.
+"""EFO ontology terms, and remapping of obsolete ids and equivalent ids to live terms.
 
 Every source is coded against whichever EFO release it was built with, while the similarity
 lookup is built from one. An id that is not a live term of that release can never be matched
@@ -10,12 +10,16 @@ rewrites a source's ids before the source groups by them. Of several `replaced_b
 live ones count. Obsolete terms with no single live successor (only `consider`, a split into
 several live terms, nothing, a cycle, or a chain that ends at a non-live term) are dropped: they
 cannot be matched.
+
+Ids that are not terms of the release at all, such as most Orphanet ids, can still name a live
+term's equivalent: an `xref` annotated `MONDO:equivalentTo`. Such an id is rewritten to that
+term when exactly one live term names it; otherwise it passes through.
 """
 
 import logging
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -43,15 +47,20 @@ class EfoOntology:
     replacements: Mapping[str, str]
     # Obsolete ids with no live successor
     unresolved: frozenset[str]
+    # Id that is not a term -> the one live term that names it as an equivalent
+    aliases: Mapping[str, str] = field(default_factory=dict)
 
     def remap(self, ids: pd.Series) -> pd.Series:
-        """Replace obsolete ids by their successor and unresolvable ones by NA.
+        """Replace obsolete ids by their successor, equivalent ids by their live term, and
+        unresolvable obsolete ids by NA.
 
-        Live ids, ids this release does not know and NA pass through unchanged.
+        Live ids, other ids this release does not know and NA pass through unchanged.
         """
         replaced = ids.isin(self.replacements.keys())
+        aliased = ids.isin(self.aliases.keys())
         dropped = ids.isin(self.unresolved)
-        return ids.where(~replaced, ids.map(self.replacements)).mask(dropped)
+        out = ids.where(~replaced, ids.map(self.replacements))
+        return out.where(~aliased, ids.map(self.aliases)).mask(dropped)
 
 
 def _parse_obo(path: Path) -> tuple[str | None, list[dict[str, list[str]]]]:
@@ -75,10 +84,11 @@ def _parse_obo(path: Path) -> tuple[str | None, list[dict[str, list[str]]]]:
 
 
 def load_efo(path: str | Path) -> EfoOntology:
-    """Load an EFO .obo: its live terms and a resolved obsolete -> successor map."""
+    """Load an EFO .obo: its live terms, a resolved obsolete -> successor map and the ids
+    that live terms name as equivalents."""
     version, terms = _parse_obo(Path(path))
 
-    live, labels, candidates = set(), {}, {}
+    live, labels, candidates, equivalent_of = set(), {}, {}, {}
     for term in terms:
         curie = to_curie(term["id"][0])
         if term.get("is_obsolete") == ["true"]:
@@ -88,7 +98,18 @@ def load_efo(path: str | Path) -> EfoOntology:
             live.add(curie)
             if "name" in term:
                 labels[curie] = term["name"][0]
+            # `xref: Orphanet:182127 {source="MONDO:equivalentTo"}`; other annotations
+            # (otherHierarchy, equivalentObsolete, ...) or none do not state an equivalence
+            for xref in term.get("xref", []):
+                if 'source="MONDO:equivalentTo"' in xref:
+                    equivalent_of.setdefault(to_curie(xref.split()[0]), set()).add(curie)
     obsolete = set(candidates)
+    # Only ids that are not terms themselves, named by exactly one live term
+    aliases = {
+        xref: next(iter(named))
+        for xref, named in equivalent_of.items()
+        if len(named) == 1 and xref not in live and xref not in obsolete
+    }
 
     replaced_by = {}
     for curie, successors in candidates.items():
@@ -110,7 +131,8 @@ def load_efo(path: str | Path) -> EfoOntology:
 
     log.info(
         f"EFO {version}: {len(live):,} live terms, {len(obsolete):,} obsolete, "
-        f"{len(replacements):,} with a live successor",
+        f"{len(replacements):,} with a live successor, {len(aliases):,} other ids equivalent "
+        f"to one live term",
     )
     return EfoOntology(
         version=version,
@@ -118,6 +140,7 @@ def load_efo(path: str | Path) -> EfoOntology:
         labels=labels,
         replacements=replacements,
         unresolved=frozenset(obsolete - replacements.keys()),
+        aliases=aliases,
     )
 
 
@@ -128,25 +151,29 @@ def remap_efo_ids(
     *,
     label_column: str | None = None,
 ) -> pd.DataFrame:
-    """Rewrite obsolete ids in `column` to their successor and drop unresolvable rows.
+    """Rewrite obsolete ids in `column` to their successor and equivalent ids to their live
+    term, and drop rows of obsolete ids with no live successor.
 
-    Run it before the source groups by disease: two old ids replaced by one term collapse
-    into the same pair there. `label_column`, if given, takes the successor's name.
+    Run it before the source groups by disease: two ids rewritten to one term collapse into
+    the same pair there. `label_column`, if given, takes the new term's name.
     """
     ids = df[column]
     replaced = ids.isin(efo.replacements.keys())
+    aliased = ids.isin(efo.aliases.keys())
     dropped = ids.isin(efo.unresolved)
-    unknown = ids.notna() & ~ids.isin(efo.live) & ~replaced & ~dropped
+    unknown = ids.notna() & ~ids.isin(efo.live) & ~replaced & ~aliased & ~dropped
 
     out = df.copy()
     out[column] = efo.remap(ids)
     if label_column is not None:
-        out.loc[replaced, label_column] = out.loc[replaced, column].map(efo.labels)
+        renamed = replaced | aliased
+        out.loc[renamed, label_column] = out.loc[renamed, column].map(efo.labels)
     out = out[~dropped]
 
     log.info(
         f"EFO {efo.version} remap of {column}: {int(replaced.sum()):,} rows "
-        f"({ids[replaced].nunique():,} ids) replaced, {int(dropped.sum()):,} rows "
+        f"({ids[replaced].nunique():,} ids) replaced, {int(aliased.sum()):,} rows "
+        f"({ids[aliased].nunique():,} ids) mapped to their equivalent term, {int(dropped.sum()):,} rows "
         f"({ids[dropped].nunique():,} ids) dropped as obsolete with no live successor, "
         f"{int(unknown.sum()):,} rows ({ids[unknown].nunique():,} ids) not in this release",
     )
