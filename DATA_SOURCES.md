@@ -199,21 +199,25 @@ one supports nothing.
 
 With `mappings.efo_remap_obsolete` in `configs/parsing.yaml`, **every
 parser rewrites obsolete ids to their live successor** in `mappings.efo_ontology`, following
-`replaced_by`, before the source groups by disease; two old ids replaced by one term
-therefore collapse into one pair with the right `max_phase` and `is_ongoing`. It is on
-by default; the paper's parsed data were built with it off.
+`replaced_by`, and **ids that are not terms of that release to the one live term that names
+them as its equivalent** (an `xref` annotated `MONDO:equivalentTo` alone), before the source
+groups by disease; two ids rewritten to one term therefore collapse into one pair with the
+right `max_phase` and `is_ongoing`. It is on by default; the paper's parsed data were built
+with it off.
 
 Against EFO 3.93, the release Open Targets 26.09 was built with, this leaves no obsolete ids in
-any source. What it cannot fix is terms EFO does not import: about 8–9% of TrialPanorama and
-Minikel CT records, nearly all Orphanet ids from the MeSH crosswalk. Neither does it make all
-evidence matchable: the R script leaves the OBA (measurements) and PR (proteins) branches out of the lookup
+any source. Terms EFO does not import, nearly all Orphanet ids from the MeSH crosswalk, mostly
+have such an equivalent: applied to the v0.6.0 tables, ids absent from the lookup fall from
+10.5% to 0.2% of TrialPanorama records and from 10.7% to 0.5% of Minikel CT records. It does
+not make all evidence matchable: the R script leaves the OBA (measurements) and PR (proteins) branches out of the lookup
 by design (`--exclude-prefixes`), in the paper as now, and OBA terms make up 14–24% of GWAS
 Catalog, Genebass and Open Targets genetic evidence records.
 
 _ClinVar._ Its third mapping tier queries OLS live, so its hits depend on the date of the query,
 not on the configured EFO release; they are cached in `clinvar_ols_cache.csv`, which a re-run
-reuses. With remapping on, all three tiers accept only terms live in the configured release or
-with a live successor, and the cached hits are remapped like the rest.
+reuses. With remapping on, all three tiers accept only terms live in the configured release,
+with a live successor, or named by one live term as its equivalent, and the cached hits are
+remapped like the rest.
 
 ### Similarity lookup
 

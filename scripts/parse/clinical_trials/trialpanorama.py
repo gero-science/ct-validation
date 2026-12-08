@@ -121,7 +121,7 @@ def create_drug_trial_mapping(
             is retained — it still shows the phase was reached, and trial_status
             resolves it as concluded.
         phase_standardization: Mapping to standardize phase names
-        efo: EFO release to remap obsolete ids of the MeSH-to-EFO mapping against
+        efo: EFO release to remap obsolete and equivalent ids of the MeSH-to-EFO mapping against
     """
     trial_types = trial_types or DEFAULT_TRIAL_TYPES
     valid_phases = valid_phases or DEFAULT_VALID_PHASES

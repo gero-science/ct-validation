@@ -185,6 +185,8 @@ name: rare disease
 xref: Orphanet:2 {source="MONDO:equivalentTo"}
 xref: HP:0000002 {source="MONDO:otherHierarchy"}
 xref: DOID:1
+xref: Orphanet:5 {source="MONDO:equivalentObsolete"}
+xref: Orphanet:6 {source="MONDO:equivalentTo", source="MONDO:relatedTo"}
 
 [Term]
 id: MONDO:0000003
@@ -198,8 +200,9 @@ xref: Orphanet:3 {source="MONDO:equivalentTo"}
 
 [Term]
 id: MONDO:0000005
-name: names a term as its equivalent
+name: names a live and an obsolete term as its equivalents
 xref: MONDO:0000002 {source="MONDO:equivalentTo"}
+xref: EFO:0000030 {source="MONDO:equivalentTo"}
 
 [Term]
 id: efo:EFO_0000030
@@ -218,7 +221,8 @@ def efo_equivalents(tmp_path):
 
 
 def test_aliases_need_one_live_term_and_an_equivalence(efo_equivalents):
-    """Not other annotations, not an id named by two terms, a term itself or an obsolete term."""
+    """Not another or a mixed annotation, an id named by two terms, a live or obsolete term
+    itself, or an id named only by an obsolete term."""
     assert efo_equivalents.aliases == {"Orphanet:2": "MONDO:0000002"}
 
 

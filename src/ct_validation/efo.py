@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 
 # efo:EFO_0000094 and IRIs ending in PREFIX_local (EFO, OBO PURLs, ORDO); CURIEs pass through
 _PREFIXED = re.compile(r"^(?:.*/|efo:)([A-Z][A-Za-z]*)_([A-Za-z0-9]+)$")
+# The MONDO annotations of an xref line: {source="MONDO:equivalentTo", source="Orphanet:1/e"}
+_MONDO_SOURCE = re.compile(r'source="(MONDO:[^"]+)"')
 
 
 def to_curie(term: str) -> str:
@@ -98,10 +100,11 @@ def load_efo(path: str | Path) -> EfoOntology:
             live.add(curie)
             if "name" in term:
                 labels[curie] = term["name"][0]
-            # `xref: Orphanet:182127 {source="MONDO:equivalentTo"}`; other annotations
-            # (otherHierarchy, equivalentObsolete, ...) or none do not state an equivalence
+            # `xref: Orphanet:182127 {source="MONDO:equivalentTo"}`. No annotation, another
+            # one (otherHierarchy, equivalentObsolete, ...) or equivalentTo beside another
+            # MONDO annotation (relatedTo, obsolete, ...) does not state an equivalence
             for xref in term.get("xref", []):
-                if 'source="MONDO:equivalentTo"' in xref:
+                if _MONDO_SOURCE.findall(xref) == ["MONDO:equivalentTo"]:
                     equivalent_of.setdefault(to_curie(xref.split()[0]), set()).add(curie)
     obsolete = set(candidates)
     # Only ids that are not terms themselves, named by exactly one live term
@@ -181,7 +184,10 @@ def remap_efo_ids(
 
 
 def efo_for_remap(mappings: Mapping) -> EfoOntology | None:
-    """The EFO to remap against from parsing.yaml `mappings`, or None when remapping is off."""
+    """The EFO to remap against from parsing.yaml `mappings`, or None when remapping is off.
+
+    `efo_remap_obsolete` switches both rewrites: obsolete ids and equivalent ids.
+    """
     if not mappings.get("efo_remap_obsolete"):
         return None
     return load_efo(mappings["efo_ontology"])

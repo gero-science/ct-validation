@@ -10,8 +10,8 @@ Implements King et al. 2019 methodology:
 The OLS tier queries the live service, so what it returns depends on the date of the query,
 not on the EFO release configured here; its hits are cached in `clinvar_ols_cache.csv`, and
 a re-run reuses the cache. With `efo_remap_obsolete`, every tier only accepts terms that are
-live in the configured release or have a live successor, and the cached hits are remapped
-like the rest.
+live in the configured release, have a live successor, or are named by one live term as its
+equivalent, and the cached hits are remapped like the rest.
 """
 
 import argparse
@@ -410,8 +410,10 @@ def parse_clinvar(
     if efo is None:
         efo_ids, efo_labels = load_efo_ontology(efo_path)
     else:
-        # Obsolete ids with a live successor still count as hits; they are rewritten below
-        efo_ids, efo_labels = efo.live | efo.replacements.keys(), efo.labels
+        # Obsolete ids with a live successor and equivalent ids still count as hits; they are
+        # rewritten below
+        efo_ids = efo.live | efo.replacements.keys() | efo.aliases.keys()
+        efo_labels = efo.labels
     mesh_mapping = load_mapping_file(mesh_mapping_path, efo_ids, strip_prefix="MeSH:")
     oxo_mapping = load_mapping_file(oxo_mapping_path, efo_ids)
 

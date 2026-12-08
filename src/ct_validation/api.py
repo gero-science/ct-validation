@@ -42,8 +42,9 @@ class UnmatchableDiseaseWarning(UserWarning):
     Matching joins through the lookup, diagonal included, so such an id can never match:
     clinical-trial pairs carrying one are left out of both groups, and a target row with one
     supports nothing. The causes are a source coded against a different EFO release than the
-    lookup (see `efo_remap_obsolete` in configs/parsing.yaml), and terms of ontologies EFO does
-    not import, which reach the sources through cross-references. Its own class so callers can
+    lookup, and terms of ontologies EFO does not import, which reach the sources through
+    cross-references; `efo_remap_obsolete` in configs/parsing.yaml rewrites most of both while
+    parsing. Its own class so callers can
     silence exactly this, rather than every UserWarning their program emits.
     """
 
