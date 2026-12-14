@@ -1249,6 +1249,72 @@ def test_path_target_after_dataframe_target_matches_like_path_target_alone(
     pd.testing.assert_frame_equal(mixed[1], alone, check_exact=True)
 
 
+_NO_MATCH_TARGETS = pd.DataFrame({"gene": ["Z"], "efo_id": ["EFO:1"]})
+_TWO_ID_LOOKUP = pd.DataFrame(
+    {"efo_id_1": ["EFO:1", "EFO:2"], "efo_id_2": ["EFO:1", "EFO:2"], "similarity": [0.9, 0.9]},
+)
+
+
+def _validate_with_lookup(**kwargs):
+    kw = {**_FOUR_PAIRS_KW, "similarity_lookup": _ONE_ID_LOOKUP, **kwargs}
+    return _run_quiet(**kw)
+
+
+def _assert_nothing_matched(result, reference):
+    assert (result["n_yes"] == 0).all()
+    assert result["n_no"].tolist() == reference["n_no"].tolist()
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [_pairs("A").iloc[:0], pd.DataFrame({"gene": [], "efo_id": []})],
+    ids=["filtered", "empty lists"],
+)
+@pytest.mark.parametrize("gene_universe", [None, {"A", "B", "C", "D"}])
+def test_zero_row_targets_with_lookup_match_nothing(targets, gene_universe):
+    result = _validate_with_lookup(targets=targets, gene_universe=gene_universe)
+
+    reference = _validate_with_lookup(targets=_NO_MATCH_TARGETS, gene_universe=gene_universe)
+    _assert_nothing_matched(result, reference)
+
+
+def test_zero_row_baseline_with_lookup_matches_nothing():
+    result = _validate_with_lookup(
+        targets=_NO_MATCH_TARGETS,
+        baseline_evidence=_pairs("A").iloc[:0],
+    )
+
+    _assert_nothing_matched(result, _validate_with_lookup(targets=_NO_MATCH_TARGETS))
+
+
+def test_threshold_above_every_lookup_value_matches_nothing():
+    result = _validate_with_lookup(
+        targets=_pairs("A", "B"),
+        similarity_lookup=_TWO_ID_LOOKUP,
+        similarity_threshold=1.01,
+    )
+
+    _assert_nothing_matched(result, _validate_with_lookup(targets=_NO_MATCH_TARGETS))
+
+
+@pytest.mark.parametrize("dtype", [None, "string[python]", "string[pyarrow]"])
+def test_zero_row_targets_report_matches_like_targets_that_match_nothing(dtype):
+    ct = _FOUR_PAIRS_CT.assign(indication=["I1", "I1", "I2", "I2"])
+    if dtype:
+        ct = ct.astype(dict.fromkeys(["gene", "efo_id", "indication"], dtype))
+    kw = {
+        **_FOUR_PAIRS_KW,
+        "clinical_trials": ct,
+        "similarity_lookup": _ONE_ID_LOOKUP,
+        "return_matched_pairs": True,
+    }
+
+    _, empty = _run_quiet(targets=_pairs("A").iloc[:0], **kw)
+    _, no_match = _run_quiet(targets=_NO_MATCH_TARGETS, **kw)
+
+    pd.testing.assert_frame_equal(empty, no_match)
+
+
 def test_path_target_with_dataframe_baseline_matches_dataframe_target(tmp_path):
     path_target = tmp_path / "t.parquet"
     target = _pairs("B", "C")

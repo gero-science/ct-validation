@@ -163,7 +163,7 @@ def _load_clinical_trials(clinical_trials: pd.DataFrame | str | Path) -> pd.Data
         )
         raise ValueError(
             f"clinical_trials has {int(duplicated.sum()):,} duplicate ({', '.join(key)}) rows "
-            f"(e.g. {examples}); aggregate to one row per pair before validating",
+            f"(e.g. {examples})",
         )
 
     if "is_ongoing" not in ct.columns:

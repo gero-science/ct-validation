@@ -21,6 +21,40 @@ def _setup_source(
         conn.read_parquet(str(data)).create_view(name, replace=True)
 
 
+def _has_empty_frame(*inputs: pd.DataFrame | str | Path) -> bool:
+    """
+    True when any input is a zero-row DataFrame, which can match nothing.
+
+    duckdb types the columns of such a frame from pandas (object as NULL, an empty list as
+    DOUBLE), and comparing them with string ids can fail, depending on the plan.
+    """
+    return any(isinstance(data, pd.DataFrame) and len(data) == 0 for data in inputs)
+
+
+def _empty_matches(
+    genetic_evidence: pd.DataFrame | str | Path,
+    clinical_trials: pd.DataFrame | str | Path,
+) -> pd.DataFrame:
+    """Zero-row matches typed like the inputs, so callers can merge them back on the trials."""
+
+    def dtype(data: pd.DataFrame | str | Path, column: str):
+        # duckdb returns string columns as object, but float64 and category as they came.
+        if not isinstance(data, pd.DataFrame) or column not in data.columns:
+            return object
+        column_dtype = data[column].dtype
+        return object if pd.api.types.is_string_dtype(column_dtype) else column_dtype
+
+    return pd.DataFrame(
+        {
+            "gene": pd.Series(dtype=dtype(clinical_trials, "gene")),
+            "ct_efo_id": pd.Series(dtype=dtype(clinical_trials, "efo_id")),
+            "ge_efo_id": pd.Series(dtype=dtype(genetic_evidence, "efo_id")),
+            "similarity": pd.Series(dtype="float64"),
+            "match_type": pd.Series(dtype=object),
+        },
+    )
+
+
 def get_expanded_disease_set(
     efo_ids: set[str] | list[str],
     similarity_pairs: pd.DataFrame | str | Path,
@@ -75,6 +109,11 @@ def create_matched_pairs_set(
     If similarity_pairs is None, performs exact matching on (gene, efo_id).
     If con is provided, it is reused (caller owns lifecycle).
     """
+    if similarity_pairs is not None and _has_empty_frame(
+        genetic_evidence, clinical_trials, similarity_pairs
+    ):
+        return set()
+
     owned = con is None
     conn = con or duckdb.connect()
 
@@ -89,16 +128,25 @@ def create_matched_pairs_set(
 
     if similarity_pairs is not None:
         _setup_source(conn, "sim", similarity_pairs)
+        # Evidence goes through the lookup inside the DISTINCT, which duckdb does not
+        # currently reorder joins across. In one flat join, a large lookup makes it start from
+        # the trial table and fan out every trial row before the other inputs prune it. The
+        # semi-join drops evidence genes no trial in the universe has before the fan-out.
         # sql — single-direction probe; correct on the required symmetric lookup
         # (validate once with check_similarity_lookup).
         query = f"""
             SELECT DISTINCT ct.gene, ct.efo_id
             FROM ct
             {gu_join}
-            INNER JOIN sim ON ct.efo_id = sim.efo_id_2 AND sim.similarity >= $threshold
-            INNER JOIN ge ON ct.gene = ge.gene AND sim.efo_id_1 = ge.efo_id
+            INNER JOIN (
+                SELECT DISTINCT ge.gene, sim.efo_id_2 AS efo_id
+                FROM ge
+                SEMI JOIN (SELECT ct.gene FROM ct {gu_join}) AS trial_genes
+                    ON trial_genes.gene = ge.gene
+                INNER JOIN sim ON sim.efo_id_1 = ge.efo_id AND sim.similarity >= $threshold
+                WHERE ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
+            ) AS reach ON ct.gene = reach.gene AND ct.efo_id = reach.efo_id
             WHERE ct.gene IS NOT NULL AND ct.efo_id IS NOT NULL
-              AND ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
         """
         result = conn.execute(query, {"threshold": similarity_threshold}).fetchall()
     else:
@@ -134,6 +182,11 @@ def create_matched_pairs_df(
     Columns: gene, ct_efo_id, ge_efo_id, similarity, match_type
     (match_type is ``exact`` when ct_efo_id equals ge_efo_id, else ``similarity``).
     """
+    if similarity_pairs is not None and _has_empty_frame(
+        genetic_evidence, clinical_trials, similarity_pairs
+    ):
+        return _empty_matches(genetic_evidence, clinical_trials)
+
     owned = con is None
     conn = con or duckdb.connect()
 
@@ -148,20 +201,31 @@ def create_matched_pairs_df(
 
     if similarity_pairs is not None:
         _setup_source(conn, "sim", similarity_pairs)
+        # Evidence first, as in create_matched_pairs_set.
         # sql — single-direction probe; correct on the required symmetric lookup.
         query = f"""
             SELECT DISTINCT
                 ct.gene,
                 ct.efo_id AS ct_efo_id,
-                ge.efo_id AS ge_efo_id,
-                sim.similarity,
-                CASE WHEN ct.efo_id = ge.efo_id THEN 'exact' ELSE 'similarity' END AS match_type
+                reach.ge_efo_id,
+                reach.similarity,
+                CASE WHEN ct.efo_id = reach.ge_efo_id THEN 'exact' ELSE 'similarity' END
+                    AS match_type
             FROM ct
             {gu_join}
-            INNER JOIN sim ON ct.efo_id = sim.efo_id_2 AND sim.similarity >= $threshold
-            INNER JOIN ge ON ct.gene = ge.gene AND sim.efo_id_1 = ge.efo_id
+            INNER JOIN (
+                SELECT DISTINCT
+                    ge.gene,
+                    ge.efo_id AS ge_efo_id,
+                    sim.efo_id_2 AS ct_efo_id,
+                    sim.similarity
+                FROM ge
+                SEMI JOIN (SELECT ct.gene FROM ct {gu_join}) AS trial_genes
+                    ON trial_genes.gene = ge.gene
+                INNER JOIN sim ON sim.efo_id_1 = ge.efo_id AND sim.similarity >= $threshold
+                WHERE ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
+            ) AS reach ON ct.gene = reach.gene AND ct.efo_id = reach.ct_efo_id
             WHERE ct.gene IS NOT NULL AND ct.efo_id IS NOT NULL
-              AND ge.gene IS NOT NULL AND ge.efo_id IS NOT NULL
         """
         df = conn.execute(query, {"threshold": similarity_threshold}).df()
     else:
