@@ -51,6 +51,8 @@ class EfoOntology:
     unresolved: frozenset[str]
     # Id that is not a term -> the one live term that names it as an equivalent
     aliases: Mapping[str, str] = field(default_factory=dict)
+    # Live term -> its `is_a` parents, as the release states them; terms without one are absent
+    parents: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
     def remap(self, ids: pd.Series) -> pd.Series:
         """Replace obsolete ids by their successor, equivalent ids by their live term, and
@@ -86,11 +88,11 @@ def _parse_obo(path: Path) -> tuple[str | None, list[dict[str, list[str]]]]:
 
 
 def load_efo(path: str | Path) -> EfoOntology:
-    """Load an EFO .obo: its live terms, a resolved obsolete -> successor map and the ids
-    that live terms name as equivalents."""
+    """Load an EFO .obo: its live terms, a resolved obsolete -> successor map, the ids
+    that live terms name as equivalents and the `is_a` parents of live terms."""
     version, terms = _parse_obo(Path(path))
 
-    live, labels, candidates, equivalent_of = set(), {}, {}, {}
+    live, labels, candidates, equivalent_of, parents = set(), {}, {}, {}, {}
     for term in terms:
         curie = to_curie(term["id"][0])
         if term.get("is_obsolete") == ["true"]:
@@ -100,6 +102,9 @@ def load_efo(path: str | Path) -> EfoOntology:
             live.add(curie)
             if "name" in term:
                 labels[curie] = term["name"][0]
+            # `is_a: MONDO:0002816 {source="DOID:10493"} ! adrenal cortex disorder`
+            if "is_a" in term:
+                parents[curie] = frozenset(to_curie(v.split()[0]) for v in term["is_a"])
             # `xref: Orphanet:182127 {source="MONDO:equivalentTo"}`. No annotation, another
             # one (otherHierarchy, equivalentObsolete, ...) or equivalentTo beside another
             # MONDO annotation (relatedTo, obsolete, ...) does not state an equivalence
@@ -144,6 +149,7 @@ def load_efo(path: str | Path) -> EfoOntology:
         replacements=replacements,
         unresolved=frozenset(obsolete - replacements.keys()),
         aliases=aliases,
+        parents=parents,
     )
 
 

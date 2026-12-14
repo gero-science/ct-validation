@@ -259,3 +259,55 @@ def test_efo_for_remap(tmp_path):
     assert (
         efo_for_remap({"efo_ontology": str(path), "efo_remap_obsolete": True}).version == "3.90.0"
     )
+
+
+OBO_PARENTS = """\
+format-version: 1.2
+
+[Term]
+id: MONDO:0000010
+name: root
+
+[Term]
+id: MONDO:0000011
+name: several parents
+is_a: MONDO:0000010
+is_a: Orphanet:10
+relationship: part_of MONDO:0000012
+
+[Term]
+id: MONDO:0000012
+name: qualified and IRI parents
+is_a: MONDO:0000010 {source="DOID:1"} ! root
+is_a: http://www.orpha.net/ORDO/Orphanet_10
+
+[Term]
+id: MONDO:0000013
+name: obsolete with a parent
+is_obsolete: true
+is_a: MONDO:0000010
+
+[Term]
+id: Orphanet:10
+name: only a relationship
+relationship: part_of MONDO:0000010
+"""
+
+
+@pytest.fixture
+def efo_parents(tmp_path):
+    path = tmp_path / "efo.obo"
+    path.write_text(OBO_PARENTS)
+    return load_efo(path).parents
+
+
+def test_parents_are_the_is_a_terms_as_curies(efo_parents):
+    assert efo_parents["MONDO:0000011"] == {"MONDO:0000010", "Orphanet:10"}
+
+
+def test_parents_ignore_qualifiers_and_labels_and_normalise_iris(efo_parents):
+    assert efo_parents["MONDO:0000012"] == {"MONDO:0000010", "Orphanet:10"}
+
+
+def test_obsolete_terms_and_terms_without_is_a_have_no_parents(efo_parents):
+    assert set(efo_parents) == {"MONDO:0000011", "MONDO:0000012"}
