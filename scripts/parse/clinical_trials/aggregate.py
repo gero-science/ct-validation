@@ -15,6 +15,10 @@ Creates:
 
 Filtering a combined table by source name is wrong: collapsing takes MAX(phase) and
 `&`-joins source, so other sources' phases and action types land in that arm.
+
+Open Targets links a drug to every gene of a complex or family target. Its gene-drug links
+count only when their mechanism names at most `opentargets_max_genes` genes (default 1); a
+link several mechanisms cite counts when any of them does.
 """
 
 import argparse
@@ -37,6 +41,9 @@ SOURCE_JOIN_KEYS = {
     "dgidb": "drug_name_normalized",
     "opentargets": "chembl_id",
 }
+
+# Genes an Open Targets mechanism may name for its links to count; None keeps every link
+OPENTARGETS_MAX_GENES = 1
 
 # ChEMBL indications carry no trial status, and `phase_concluded` is a MAX across
 # sources: one status-less record at a pair's top phase suppresses censoring for the
@@ -365,10 +372,13 @@ def _build_gene_drug(
     conn: duckdb.DuckDBPyConnection,
     gene_drug_paths: dict[str, Path],
     membership: pd.DataFrame,
+    opentargets_max_genes: int | None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Merge each gene-drug source with drug clusters, concat and aggregate.
 
-    Returns the collapsed table and the same edges kept one row per source.
+    Returns the collapsed table and the same edges kept one row per source. Open Targets
+    links whose mechanism names more than `opentargets_max_genes` genes are left out here
+    only: their drugs still feed the clustering.
     """
     log.info("Creating gene-drug mapping...")
 
@@ -405,6 +415,16 @@ def _build_gene_drug(
 
         key_expr, null_check = _join_key_sql("gd", join_key)
 
+        mechanism_check = ""
+        if source_name == "opentargets" and opentargets_max_genes is not None:
+            if "n_genes" in cols:
+                mechanism_check = f"AND gd.n_genes <= {int(opentargets_max_genes)}"
+            else:
+                # known_drug (up to 25.12) carries no mechanism target
+                log.warning(
+                    f"  {path.name} has no n_genes column: every Open Targets link is kept",
+                )
+
         union_parts.append(
             # sql
             f"""
@@ -413,7 +433,7 @@ def _build_gene_drug(
             INNER JOIN drug_membership dm
                 ON dm.id_type = '{join_key}' AND dm.id_value = {key_expr}
             WHERE gd.gene IS NOT NULL AND TRIM(gd.gene) != '' AND TRIM(gd.gene) != 'UNKNOWN'
-                AND {null_check}
+                AND {null_check} {mechanism_check}
         """,
         )
 
@@ -713,6 +733,7 @@ def aggregate_clinical_trials(
     dgidb_drugs_path: Path | None = None,
     *,
     unknown_ongoing: bool = False,
+    opentargets_max_genes: int | None = OPENTARGETS_MAX_GENES,
 ):
     """Run full aggregation pipeline."""
     conn = _get_connection()
@@ -728,7 +749,12 @@ def aggregate_clinical_trials(
         return
 
     drug_id_mapping, membership = _build_drug_id_mapping(conn, gd_paths, di_paths, drug_synonyms)
-    gene_drug, gene_drug_by_source = _build_gene_drug(conn, gd_paths, membership)
+    gene_drug, gene_drug_by_source = _build_gene_drug(
+        conn,
+        gd_paths,
+        membership,
+        opentargets_max_genes,
+    )
     evidence_paths = {
         name: path
         for name, path in di_paths.items()
@@ -794,9 +820,10 @@ def main():
         with config_path.open() as f:
             cfg = yaml.safe_load(f)
         ct_inputs = cfg.get("clinical_trials", {})
+        thresholds = cfg.get("thresholds", {})
         output_dir = Path(cfg.get("output_dir", "."))
     else:
-        ct_inputs, output_dir = {}, Path()
+        ct_inputs, thresholds, output_dir = {}, {}, Path()
 
     source_dir = args.source_dir or output_dir / "clinical_trials"
     # Its own directory: the sensitivity arm is not a drop-in replacement for the aggregate
@@ -810,6 +837,7 @@ def main():
         agg_output_dir,
         dgidb_drugs_path=dgidb_drugs,
         unknown_ongoing=args.unknown_ongoing,
+        opentargets_max_genes=thresholds.get("opentargets_max_genes", OPENTARGETS_MAX_GENES),
     )
 
 

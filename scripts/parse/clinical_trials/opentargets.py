@@ -197,22 +197,38 @@ def parse_mechanisms(
 
     `subsource` names the references behind the mechanism, not the indication's source.
     `target_class` keeps the top level of ChEMBL's target classification, as known_drug did.
+    `target_type` is the mechanism's target as Open Targets types it (single protein, protein
+    complex, protein family, nucleic-acid, ...), and `n_genes` the number of genes it names:
+    every gene of a complex or family is linked to the drug.
     """
+    target_glob = target_path / "*.parquet"
     with duckdb.connect() as con:
         result = con.sql(
             # sql
             f"""
-            WITH links AS (
+            WITH mechanisms AS (
+                SELECT * FROM read_parquet('{drug_mechanism_of_action_path / "*.parquet"}')
+            ),
+            -- Distinct symbols, so one gene on X and Y (IL3RA) counts once
+            gene_counts AS (
+                SELECT u.targets, count(DISTINCT t.approvedSymbol)::INTEGER AS n_genes
+                FROM (SELECT DISTINCT targets FROM mechanisms) AS u,
+                     unnest(u.targets) AS v(target_id)
+                JOIN read_parquet('{target_glob}') t ON t.id = v.target_id
+                GROUP BY u.targets
+            ),
+            links AS (
                 SELECT chembl_id, target_id, actionType AS action_type,
+                       targetType AS target_type, targets,
                        [r.source FOR r IN "references"] AS sources
-                FROM read_parquet('{drug_mechanism_of_action_path / "*.parquet"}'),
+                FROM mechanisms,
                      unnest(chemblIds) AS c(chembl_id),
                      unnest(targets) AS t(target_id)
             )
             SELECT t.approvedSymbol AS gene, m.drug_name, l.chembl_id,
-                   m.molecule_type, l.action_type,
-                   -- One row per link: several mechanism rows can cite it, and a symbol can
-                   -- name several Ensembl ids (IL3RA on X and Y), classified or not.
+                   m.molecule_type, l.action_type, l.target_type, g.n_genes,
+                   -- One row per link and kind of mechanism: several mechanism rows can cite
+                   -- it, and a symbol can name several Ensembl ids, classified or not.
                    NULLIF(array_to_string(
                        list_sort(list_distinct(flatten(list(
                            [c.label FOR c IN t.targetClass IF c.level = 'l1']
@@ -223,7 +239,8 @@ def parse_mechanisms(
                        list_sort(list_distinct(flatten(list(l.sources)))), '|'
                    ), '') AS subsource
             FROM links l
-            JOIN read_parquet('{target_path / "*.parquet"}') t ON t.id = l.target_id
+            JOIN read_parquet('{target_glob}') t ON t.id = l.target_id
+            JOIN gene_counts g ON g.targets = l.targets
             LEFT JOIN ({_molecules_sql(drug_molecule_path)}) m USING (chembl_id)
             WHERE t.approvedSymbol IS NOT NULL AND l.chembl_id IS NOT NULL
             GROUP BY ALL
