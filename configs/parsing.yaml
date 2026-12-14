@@ -69,7 +69,8 @@ thresholds:
     stitch_min_score: 700
     chembl_min_pchembl: 7.0
     # Open Targets links a drug to every gene of a complex or family target; the aggregate
-    # counts a link only when its mechanism names at most this many genes (null: every link)
+    # counts a link only when its mechanism's target is a single protein or names at most
+    # this many genes (null: every link)
     opentargets_max_genes: 1
     # Genetic evidence
     gwas_max_pvalue: 5.0e-8

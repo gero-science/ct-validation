@@ -209,12 +209,15 @@ def parse_mechanisms(
             WITH mechanisms AS (
                 SELECT * FROM read_parquet('{drug_mechanism_of_action_path / "*.parquet"}')
             ),
-            -- Distinct symbols, so one gene on X and Y (IL3RA) counts once
+            -- Distinct symbols, so one gene on X and Y (IL3RA) counts once; an id without a
+            -- symbol still counts as a gene, so a half-resolved complex stays a complex
             gene_counts AS (
-                SELECT u.targets, count(DISTINCT t.approvedSymbol)::INTEGER AS n_genes
+                SELECT u.targets,
+                       count(DISTINCT COALESCE(t.approvedSymbol, v.target_id))::INTEGER
+                           AS n_genes
                 FROM (SELECT DISTINCT targets FROM mechanisms) AS u,
                      unnest(u.targets) AS v(target_id)
-                JOIN read_parquet('{target_glob}') t ON t.id = v.target_id
+                LEFT JOIN read_parquet('{target_glob}') t ON t.id = v.target_id
                 GROUP BY u.targets
             ),
             links AS (

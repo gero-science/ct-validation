@@ -362,11 +362,11 @@ def test_complex_mechanism_counts_its_genes_on_every_link(tmp_path):
     ]
 
 
-def test_target_ids_missing_from_the_target_table_are_not_counted(tmp_path):
-    """An id that resolves to no gene does not make a single-protein mechanism a complex."""
+def test_target_ids_missing_from_the_target_table_still_count(tmp_path):
+    """An id that resolves to no gene keeps a two-member complex at two genes."""
     release = _release(tmp_path, [_report()], [_mechanism(targets=["ENSG01", "ENSG99"])])
 
-    assert _parse_mechanisms(release)["n_genes"].tolist() == [1]
+    assert _parse_mechanisms(release)["n_genes"].tolist() == [2]
 
 
 def test_ensembl_ids_sharing_a_symbol_count_as_one_gene(tmp_path):

@@ -17,8 +17,9 @@ Filtering a combined table by source name is wrong: collapsing takes MAX(phase) 
 `&`-joins source, so other sources' phases and action types land in that arm.
 
 Open Targets links a drug to every gene of a complex or family target. Its gene-drug links
-count only when their mechanism names at most `opentargets_max_genes` genes (default 1); a
-link several mechanisms cite counts when any of them does.
+count only when their mechanism's target is a single protein or names at most
+`opentargets_max_genes` genes (default 1); a link several mechanisms cite counts when any of
+them does.
 """
 
 import argparse
@@ -42,7 +43,8 @@ SOURCE_JOIN_KEYS = {
     "opentargets": "chembl_id",
 }
 
-# Genes an Open Targets mechanism may name for its links to count; None keeps every link
+# Genes an Open Targets mechanism that is not a single protein may name for its links to
+# count; None keeps every link
 OPENTARGETS_MAX_GENES = 1
 
 # ChEMBL indications carry no trial status, and `phase_concluded` is a MAX across
@@ -377,8 +379,9 @@ def _build_gene_drug(
     """Merge each gene-drug source with drug clusters, concat and aggregate.
 
     Returns the collapsed table and the same edges kept one row per source. Open Targets
-    links whose mechanism names more than `opentargets_max_genes` genes are left out here
-    only: their drugs still feed the clustering.
+    links whose mechanism is not a single protein and names more than
+    `opentargets_max_genes` genes are left out here only: their drugs still feed the
+    clustering.
     """
     log.info("Creating gene-drug mapping...")
 
@@ -417,12 +420,17 @@ def _build_gene_drug(
 
         mechanism_check = ""
         if source_name == "opentargets" and opentargets_max_genes is not None:
-            if "n_genes" in cols:
-                mechanism_check = f"AND gd.n_genes <= {int(opentargets_max_genes)}"
+            if {"target_type", "n_genes"} <= set(cols):
+                # A single protein encoded by two genes (SMN1/SMN2) is still one target
+                mechanism_check = (
+                    "AND (gd.target_type = 'single protein' "
+                    f"OR gd.n_genes <= {int(opentargets_max_genes)})"
+                )
             else:
                 # known_drug (up to 25.12) carries no mechanism target
                 log.warning(
-                    f"  {path.name} has no n_genes column: every Open Targets link is kept",
+                    f"  {path.name} has no target_type and n_genes columns: every Open "
+                    "Targets link is kept",
                 )
 
         union_parts.append(
