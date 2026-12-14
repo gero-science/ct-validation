@@ -6,7 +6,7 @@ data release ships.
 ## Data release
 
 The release archive (`ct-validation-data.tar.gz`, attached to the
-[v0.6.0 release](https://github.com/gero-science/ct-validation/releases/tag/v0.6.0)) carries
+[v0.7.0 release](https://github.com/gero-science/ct-validation/releases/tag/v0.7.0)) carries
 everything `notebooks/benchmark.py` reads, so the benchmark runs without re-fetching anything:
 
 | Path                              | Contents                                                                                                                      |
@@ -119,6 +119,17 @@ interventional registry trials (84,102 and 84,273) and drops reports that establ
 phase (`IND`, `PRECLINICAL`, `UNKNOWN`) or whose trial was withdrawn, so it outputs 74,071 and
 74,325 pairs.
 
+_Complex and family targets._ A mechanism in `drug_mechanism_of_action` names its target as a
+single protein, a complex, a family, a nucleic acid and so on, and Open Targets links the drug to
+every gene the target names: metformin to the 50 genes of mitochondrial complex I. `opentargets.py`
+keeps every link with the mechanism's `target_type` and `n_genes`, the number of genes it names.
+`aggregate.py` counts a link only when its mechanism names at most `thresholds.opentargets_max_genes`
+genes (default 1; null counts every link), and a link several mechanisms cite when any of them
+does. One gene, rather than ChEMBL's single-protein type, keeps the antisense and siRNA drugs
+whose nucleic-acid target is one gene. At 26.09 it keeps 5,125 of 14,600 gene–drug pairs, and the
+Open Targets trial table goes from 94,813 to 29,472 gene–indication pairs; the combined table
+loses 0.1% of its pairs, as other sources link most of the same genes and drugs.
+
 26.03 is not supported, and `fetch.sh` refuses it at step 5: Open Targets then dropped
 `UNVALIDATED_INDICATION` reports from `clinical_indication`, a rule it reversed at 26.06, and its
 `drug_molecule` stores synonyms and trade names as plain strings. Its association tables are
@@ -207,8 +218,8 @@ with it off.
 
 Against EFO 3.93, the release Open Targets 26.09 was built with, this leaves no obsolete ids in
 any source. Terms EFO does not import, nearly all Orphanet ids from the MeSH crosswalk, mostly
-have such an equivalent: applied to the v0.6.0 tables, ids absent from the lookup fall from
-10.5% to 0.2% of TrialPanorama records and from 10.7% to 0.5% of Minikel CT records. It does
+have such an equivalent: with it, ids absent from the lookup make up 0.2% of TrialPanorama
+records (9.5% without) and 0.6% of Minikel CT records (10.7% without). It does
 not make all evidence matchable: the R script leaves the OBA (measurements) and PR (proteins) branches out of the lookup
 by design (`--exclude-prefixes`), in the paper as now, and OBA terms make up 14–24% of GWAS
 Catalog, Genebass and Open Targets genetic evidence records.
