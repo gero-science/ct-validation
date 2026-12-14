@@ -176,6 +176,81 @@ def test_remap_efo_ids(efo):
     assert df["efo_id"].iloc[1] == "EFO:0000013"
 
 
+OBO_EQUIVALENTS = """\
+format-version: 1.2
+
+[Term]
+id: MONDO:0000002
+name: rare disease
+xref: Orphanet:2 {source="MONDO:equivalentTo"}
+xref: HP:0000002 {source="MONDO:otherHierarchy"}
+xref: DOID:1
+xref: Orphanet:5 {source="MONDO:equivalentObsolete"}
+xref: Orphanet:6 {source="MONDO:equivalentTo", source="MONDO:relatedTo"}
+
+[Term]
+id: MONDO:0000003
+name: one of two naming the same id
+xref: Orphanet:3 {source="MONDO:equivalentTo", source="Orphanet:3/e"}
+
+[Term]
+id: MONDO:0000004
+name: other of two naming the same id
+xref: Orphanet:3 {source="MONDO:equivalentTo"}
+
+[Term]
+id: MONDO:0000005
+name: names a live and an obsolete term as its equivalents
+xref: MONDO:0000002 {source="MONDO:equivalentTo"}
+xref: EFO:0000030 {source="MONDO:equivalentTo"}
+
+[Term]
+id: efo:EFO_0000030
+name: obsolete term naming an equivalent
+is_obsolete: true
+replaced_by: MONDO:0000002
+xref: Orphanet:4 {source="MONDO:equivalentTo"}
+"""
+
+
+@pytest.fixture
+def efo_equivalents(tmp_path):
+    path = tmp_path / "efo.obo"
+    path.write_text(OBO_EQUIVALENTS)
+    return load_efo(path)
+
+
+def test_aliases_need_one_live_term_and_an_equivalence(efo_equivalents):
+    """Not another or a mixed annotation, an id named by two terms, a live or obsolete term
+    itself, or an id named only by an obsolete term."""
+    assert efo_equivalents.aliases == {"Orphanet:2": "MONDO:0000002"}
+
+
+def test_remap_efo_ids_maps_equivalent_ids(efo_equivalents):
+    df = pd.DataFrame(
+        {
+            "gene": ["A", "B", "C", "D", "E"],
+            "efo_id": ["Orphanet:2", "Orphanet:3", "HP:0000002", "EFO:0000030", "MONDO:0000002"],
+            "efo_term": ["orpha name", "orpha name", "hp name", "old name", "rare disease"],
+        },
+    )
+    out = remap_efo_ids(df, efo_equivalents, label_column="efo_term")
+    assert out["efo_id"].tolist() == [
+        "MONDO:0000002",
+        "Orphanet:3",
+        "HP:0000002",
+        "MONDO:0000002",
+        "MONDO:0000002",
+    ]
+    assert out["efo_term"].tolist() == [
+        "rare disease",
+        "orpha name",
+        "hp name",
+        "rare disease",
+        "rare disease",
+    ]
+
+
 def test_efo_for_remap(tmp_path):
     path = tmp_path / "efo.obo"
     path.write_text(OBO)

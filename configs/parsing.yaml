@@ -54,7 +54,9 @@ clinical_trials:
 mappings:
     # The EFO Open Targets 26.09 was built with; the paper used efo_v3.84.0.obo
     efo_ontology: "data/mappings/efo_v3.93.0.obo"
-    # false, with EFO 3.84 and Open Targets 25.12, reproduces the paper's parsed data
+    # Rewrites obsolete ids to their successor and ids a live term names as its equivalent
+    # to that term. false, with EFO 3.84 and Open Targets 25.12, reproduces the paper's
+    # parsed data
     efo_remap_obsolete: true
     mesh_to_efo: "data/mappings/mesh_to_efo.tsv"
     mondo_orphanet_hp_to_efo: "data/mappings/mondo_orphanet_hp_to_efo.tsv"
