@@ -26,10 +26,10 @@ ctv.validate(
 
 ```text
  phase_label  x_yes  n_yes    x_no     n_no    rr  rr_ci_lower  rr_ci_upper    p_value
-        I→II  18974  20000 1773025  1925407  1.03         1.03         1.03   1.0e-53
-      II→III  14068  18118 1073502  1644422  1.19         1.18         1.20  9.6e-285
-III→Approved   8984  13274  545354   979317  1.22         1.20         1.23  5.8e-173
-  I→Approved   8984  18350  545354  1702619  1.53         1.51         1.55        0.0
+        I→II  18975  20001 1773054  1925460  1.03         1.03         1.03   1.1e-53
+      II→III  14068  18119 1073505  1644451  1.19         1.18         1.20  1.3e-284
+III→Approved   8984  13274  545355   979319  1.22         1.20         1.23  5.8e-173
+  I→Approved   8984  18351  545355  1702671  1.53         1.51         1.55        0.0
 ```
 
 The final row is the phase I to approval composite: supported pairs progressed **1.53 times as
@@ -337,7 +337,7 @@ input tables, harmonized on EFO.
 - ChEMBL — gene–drug links (pChEMBL ≥ 7.0); its indications are parsed but excluded from the
   aggregate, since they carry no trial status to censor on
 - Open Targets — known drug and indication data; a gene–drug link counts only when its mechanism
-  names that one gene, not a complex or family
+  targets a single protein or one gene, not a complex or family
 - STITCH — high-confidence activation/inhibition links
 - DGIdb — drug–gene interactions
 - TrialPanorama — interventional studies

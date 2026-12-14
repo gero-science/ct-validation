@@ -123,12 +123,13 @@ _Complex and family targets._ A mechanism in `drug_mechanism_of_action` names it
 single protein, a complex, a family, a nucleic acid and so on, and Open Targets links the drug to
 every gene the target names: metformin to the 50 genes of mitochondrial complex I. `opentargets.py`
 keeps every link with the mechanism's `target_type` and `n_genes`, the number of genes it names.
-`aggregate.py` counts a link only when its mechanism names at most `thresholds.opentargets_max_genes`
-genes (default 1; null counts every link), and a link several mechanisms cite when any of them
-does. One gene, rather than ChEMBL's single-protein type, keeps the antisense and siRNA drugs
-whose nucleic-acid target is one gene. At 26.09 it keeps 5,125 of 14,600 gene–drug pairs, and the
-Open Targets trial table goes from 94,813 to 29,472 gene–indication pairs; the combined table
-loses 0.1% of its pairs, as other sources link most of the same genes and drugs.
+`aggregate.py` counts a link only when its mechanism's target is a single protein or names at most
+`thresholds.opentargets_max_genes` genes (default 1; null counts every link), and a link several
+mechanisms cite when any of them does. The single protein keeps a protein two genes encode
+(SMN1 and SMN2); the gene count keeps the antisense and siRNA drugs whose nucleic-acid target is
+one gene. At 26.09 it keeps 5,137 of 14,600 gene–drug pairs, and the Open Targets trial table
+goes from 94,813 to 29,545 gene–indication pairs; the combined table loses 0.1% of its pairs, as
+other sources link most of the same genes and drugs.
 
 26.03 is not supported, and `fetch.sh` refuses it at step 5: Open Targets then dropped
 `UNVALIDATED_INDICATION` reports from `clinical_indication`, a rule it reversed at 26.06, and its
