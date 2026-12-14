@@ -1,6 +1,6 @@
 leg,source,edges,genes,drugs,drugs_with_action_type
 gene-drug,DGIdb,68600,4857,17978,11102
 gene-drug,STITCH,34820,2994,9499,9499
-gene-drug,Open Targets,12955,1551,4462,4462
 gene-drug,ChEMBL,10108,1372,3072,0
+gene-drug,Open Targets,4564,910,3545,3545
 gene-drug,TrialPanorama,3857,767,1157,873

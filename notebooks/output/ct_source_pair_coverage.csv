@@ -1,9 +1,9 @@
 leg,source,pairs,genes,efo_ids
-gene-drug,ChEMBL,238149,1305,3974
-gene-drug,DGIdb,1508234,4169,4573
-gene-drug,STITCH,898849,2441,4172
-gene-drug,Open Targets,255468,1521,4250
-gene-drug,TrialPanorama,171860,748,3774
-drug-indication,Open Targets,986111,5347,3252
-drug-indication,TrialPanorama,1668019,5122,3051
-all,aggregate,2188126,5468,4593
+gene-drug,ChEMBL,217959,1305,3772
+gene-drug,DGIdb,1401229,4169,4346
+gene-drug,STITCH,842569,2441,3956
+gene-drug,Open Targets,70585,880,3782
+gene-drug,TrialPanorama,157329,748,3572
+drug-indication,Open Targets,984788,5343,3251
+drug-indication,TrialPanorama,1532081,5118,2846
+all,aggregate,2035760,5464,4365
