@@ -16,6 +16,9 @@ run:
 genetic_evidence:
     gwas_catalog: "data/sources/gwas_catalog/gwas-catalog-associations.tsv.gz"
     clinvar_vcf: "data/sources/clinvar/clinvar.vcf.gz"
+    # ClinVar conditions with no usable id can be mapped by searching their name in the live OLS
+    # service and taking the top hit
+    clinvar_ols_search: false
     # Open Targets paths follow `OT_RELEASE` in fetch.sh (default 26.09; the paper used 25.12); for
     # another release, replace `26.09` here and in the clinical trials entries below
     opentargets_association: "data/sources/opentargets/26.09/association_by_datasource_direct"

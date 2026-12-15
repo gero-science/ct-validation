@@ -35,11 +35,14 @@ VCF_HEADER = """\
 
 
 def _parse(clinvar, tmp_path, records) -> pd.DataFrame:
-    """Parse VCF records given as (gene, CLNDN, CLNDISDB) with EFO tier 1 and no OLS."""
+    """Parse VCF records given as (gene, CLNDN, CLNDISDB) with EFO tier 1 and no OLS.
+
+    `gene` is a symbol (id 1) or a full GENEINFO value such as "GENEA:1|GENEB:2".
+    """
     lines = [
-        f"1\t{pos}\t.\tA\tT\t.\t.\t"
+        f"1\t{pos}\t{pos}\tA\tT\t.\t.\t"
         f"CLNSIG=Pathogenic;CLNREVSTAT=criteria_provided,_multiple_submitters,_no_conflicts;"
-        f"CLNDN={dn};CLNDISDB={disdb};GENEINFO={gene}:1"
+        f"CLNDN={dn};CLNDISDB={disdb};GENEINFO={gene if ':' in gene else f'{gene}:1'}"
         for pos, (gene, dn, disdb) in enumerate(records, start=1)
     ]
     vcf = tmp_path / "clinvar.vcf"
@@ -114,3 +117,30 @@ def test_segment_count_mismatch_gives_no_pairs_and_does_not_fail(clinvar, tmp_pa
     )
 
     assert _pairs(result) == {("GENEB", "MONDO:0000002")}
+
+
+def test_a_variant_counts_once_per_pair(clinvar, tmp_path):
+    """Two conditions of one variant mapping to the same term give one variant, not two."""
+    result = _parse(
+        clinvar,
+        tmp_path,
+        [
+            ("GENEA", "Disease_one|Disease_one_again", "MONDO:MONDO:0000001|MONDO:MONDO:0000001"),
+            ("GENEA", "Disease_one", "MONDO:MONDO:0000001"),
+        ],
+    )
+
+    assert result.set_index("gene")["n_variants"].to_dict() == {"GENEA": 2}
+
+
+def test_each_gene_of_a_variant_keeps_its_own_id(clinvar, tmp_path):
+    result = _parse(
+        clinvar,
+        tmp_path,
+        [("GENEA:11|GENEB:22", "Disease_one", "MONDO:MONDO:0000001")],
+    )
+
+    assert set(zip(result["gene"], result["gene_id"], result["n_variants"], strict=True)) == {
+        ("GENEA", "11", 1),
+        ("GENEB", "22", 1),
+    }

@@ -5,11 +5,12 @@ Implements King et al. 2019 methodology:
 - High-confidence review status filtering
 - Pathogenic/Likely pathogenic variants only
 - Extracts structured ontology IDs from CLNDISDB (MONDO, Orphanet, MeSH, HP)
-- Maps to EFO via direct IDs, OxO mappings, and OLS text search fallback
+- Maps to EFO via direct IDs, OxO mappings, and optionally an OLS text search fallback
 
-The OLS tier queries the live service, so what it returns depends on the date of the query,
-not on the EFO release configured here; its hits are cached in `clinvar_ols_cache.csv`, and
-a re-run reuses the cache. With `efo_remap_obsolete`, every tier only accepts terms that are
+The OLS tier is off unless `genetic_evidence.clinvar_ols_search` is set. It queries the live
+service and takes the top hit for a condition's name, so what it returns depends on the date
+of the query, not on the EFO release configured here; its hits are cached in
+`clinvar_ols_cache.csv`, and a re-run reuses the cache. With `efo_remap_obsolete`, every tier only accepts terms that are
 live in the configured release, have a live successor, or are named by one live term as its
 equivalent, and the cached hits are remapped like the rest.
 """
@@ -138,7 +139,7 @@ def _extract_clndisdb_ids(clndisdb: str) -> dict[str, list[str]]:
 
 
 def parse_vcf(vcf_path: Path) -> pd.DataFrame:
-    """Parse ClinVar VCF with high-confidence filtering."""
+    """Parse ClinVar VCF with high-confidence filtering: one row per variant and condition."""
     log.info("Parsing ClinVar VCF...")
     vcf = VCF(str(vcf_path))
     records = []
@@ -187,7 +188,8 @@ def parse_vcf(vcf_path: Path) -> pd.DataFrame:
             ont_ids = _extract_clndisdb_ids(segment)
             records.append(
                 {
-                    "conditions": condition,
+                    "variant": var.ID,
+                    "condition": condition,
                     "gene_symbol": ";".join(genes),
                     "gene_id": ";".join(gene_ids),
                     **{col: "|".join(ids) if ids else None for col, ids in ont_ids.items()},
@@ -206,11 +208,10 @@ def parse_vcf(vcf_path: Path) -> pd.DataFrame:
 def explode_gene_conditions(df: pd.DataFrame) -> pd.DataFrame:
     """Explode to gene-condition pairs."""
     df["gene"] = df["gene_symbol"].str.split(";")
-    df = df.explode("gene")
+    df["gene_id"] = df["gene_id"].str.split(";")
+    df = df.explode(["gene", "gene_id"])
     df["gene"] = df["gene"].str.strip()
 
-    df["condition"] = df["conditions"].str.split("|")
-    df = df.explode("condition")
     df["condition"] = df["condition"].str.strip()
     df = df[df["condition"] != ""]
 
@@ -466,24 +467,23 @@ def parse_clinvar(
         final_mapping = final_mapping[~final_mapping["condition"].isin(excessive)]
 
     # Create gene-disease pairs
-    gene_cond = df.groupby(["gene", "condition"], as_index=False).agg(
-        gene_id=("gene_id", "first"),
-        variant_count=("gene_id", "size"),
+    gene_cond = (
+        df[["gene", "gene_id", "condition", "variant"]]
+        .drop_duplicates()
+        .sort_values(["gene", "condition"], kind="stable")
     )
 
+    # A variant counts once per pair, however many of its conditions map to the term
     result = (
         gene_cond.merge(final_mapping, on="condition", how="inner")
         .groupby(["gene", "efo_id"], as_index=False)
         .agg(
-            {
-                "gene_id": "first",
-                "variant_count": "sum",
-                "efo_label": "first",
-                "ontology": "first",
-                "source": "first",
-            },
+            gene_id=("gene_id", "first"),
+            n_variants=("variant", "nunique"),
+            trait=("efo_label", "first"),
+            ontology=("ontology", "first"),
+            source=("source", "first"),
         )
-        .rename(columns={"variant_count": "n_variants", "efo_label": "trait"})
     )
 
     log.info(f"Result: {len(result):,} gene-disease pairs, {result['gene'].nunique():,} genes")
@@ -535,7 +535,7 @@ def main():
         ols_cache_path=args.ols_cache or output_dir / "genetic_evidence" / "clinvar_ols_cache.csv",
         max_efo_per_condition=args.max_efo_per_condition
         or thresholds.get("clinvar_max_efo_per_condition", 10),
-        skip_ols=args.skip_ols,
+        skip_ols=args.skip_ols or not ge_inputs.get("clinvar_ols_search", False),
         efo=load_efo(efo_path) if mappings.get("efo_remap_obsolete") else None,
     )
 
