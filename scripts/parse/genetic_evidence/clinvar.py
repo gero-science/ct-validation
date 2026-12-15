@@ -120,7 +120,7 @@ def load_mapping_file(
 
 
 def _extract_clndisdb_ids(clndisdb: str) -> dict[str, list[str]]:
-    """Extract ontology IDs from CLNDISDB field."""
+    """Extract ontology IDs from one condition's CLNDISDB segment."""
     prefixes = {
         "MONDO:": "mondo_ids",
         "Orphanet:": "orphanet_ids",
@@ -142,6 +142,7 @@ def parse_vcf(vcf_path: Path) -> pd.DataFrame:
     log.info("Parsing ClinVar VCF...")
     vcf = VCF(str(vcf_path))
     records = []
+    n_variants = n_unaligned = 0
 
     for var in tqdm(vcf, desc="Parsing VCF"):
         info = var.INFO
@@ -173,20 +174,32 @@ def parse_vcf(vcf_path: Path) -> pd.DataFrame:
         if not genes:
             continue
 
-        # Extract CLNDISDB ontology IDs
+        # CLNDISDB holds one "|" segment of ids per CLNDN condition, in the same order
+        n_variants += 1
+        conditions = str(clndn).split("|")
         clndisdb = info.get("CLNDISDB")
-        ont_ids = _extract_clndisdb_ids(str(clndisdb)) if clndisdb else {}
+        segments = str(clndisdb).split("|") if clndisdb else [""] * len(conditions)
+        if len(segments) != len(conditions):
+            n_unaligned += 1
+            segments = [""] * len(conditions)
 
-        records.append(
-            {
-                "conditions": str(clndn),
-                "gene_symbol": ";".join(genes),
-                "gene_id": ";".join(gene_ids),
-                **{col: "|".join(ids) if ids else None for col, ids in ont_ids.items()},
-            },
+        for condition, segment in zip(conditions, segments):
+            ont_ids = _extract_clndisdb_ids(segment)
+            records.append(
+                {
+                    "conditions": condition,
+                    "gene_symbol": ";".join(genes),
+                    "gene_id": ";".join(gene_ids),
+                    **{col: "|".join(ids) if ids else None for col, ids in ont_ids.items()},
+                },
+            )
+
+    if n_unaligned:
+        log.warning(
+            f"{n_unaligned:,} variants have CLNDISDB and CLNDN of different lengths: "
+            "their conditions get no CLNDISDB ids",
         )
-
-    log.info(f"Parsed {len(records):,} high-confidence pathogenic variants")
+    log.info(f"Parsed {n_variants:,} high-confidence pathogenic variants")
     return pd.DataFrame(records)
 
 
