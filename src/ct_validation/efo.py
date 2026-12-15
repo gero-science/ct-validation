@@ -12,8 +12,8 @@ several live terms, nothing, a cycle, or a chain that ends at a non-live term) a
 cannot be matched.
 
 Ids that are not terms of the release at all, such as most Orphanet ids, can still name a live
-term's equivalent: an `xref` annotated `MONDO:equivalentTo`. Such an id is rewritten to that
-term when exactly one live term names it; otherwise it passes through.
+term's equivalent: an `xref` whose only MONDO annotation is `MONDO:equivalentTo`. Such an id is
+rewritten to that term when exactly one live term names it; otherwise it passes through.
 """
 
 import logging

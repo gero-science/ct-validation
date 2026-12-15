@@ -212,7 +212,7 @@ one supports nothing.
 With `mappings.efo_remap_obsolete` in `configs/parsing.yaml`, **every
 parser rewrites obsolete ids to their live successor** in `mappings.efo_ontology`, following
 `replaced_by`, and **ids that are not terms of that release to the one live term that names
-them as its equivalent** (an `xref` annotated `MONDO:equivalentTo` alone), before the source
+them as its equivalent** (an `xref` whose only MONDO annotation is `MONDO:equivalentTo`), before the source
 groups by disease; two ids rewritten to one term therefore collapse into one pair with the
 right `max_phase` and `is_ongoing`. It is on by default; the paper's parsed data were built
 with it off.
@@ -220,9 +220,10 @@ with it off.
 Against EFO 3.93, the release Open Targets 26.09 was built with, this leaves no obsolete ids in
 any source. Terms EFO does not import, nearly all Orphanet ids from the MeSH crosswalk, mostly
 have such an equivalent: with it, ids absent from the lookup make up 0.2% of TrialPanorama
-records (9.5% without) and 0.6% of Minikel CT records (10.7% without). It does
+records and 0.6% of Minikel CT records, against 9.5% and 10.7% with the obsolete rewrite alone,
+as in v0.6.0. It does
 not make all evidence matchable: the R script leaves the OBA (measurements) and PR (proteins) branches out of the lookup
-by design (`--exclude-prefixes`), in the paper as now, and OBA terms make up 14–24% of GWAS
+by design (`--exclude-prefixes`), in the paper as now, and OBA terms make up 17–24% of GWAS
 Catalog, Genebass and Open Targets genetic evidence records.
 
 _ClinVar._ Its third mapping tier queries OLS live, so its hits depend on the date of the query,
