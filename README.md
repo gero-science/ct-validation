@@ -26,14 +26,14 @@ ctv.validate(
 
 ```text
  phase_label  x_yes  n_yes    x_no     n_no    rr  rr_ci_lower  rr_ci_upper    p_value
-        I→II  18975  20001 1773054  1925460  1.03         1.03         1.03   1.1e-53
-      II→III  14068  18119 1073505  1644451  1.19         1.18         1.20  1.3e-284
-III→Approved   8984  13274  545355   979319  1.22         1.20         1.23  5.8e-173
-  I→Approved   8984  18351  545355  1702671  1.53         1.51         1.55        0.0
+        I→II  18629  19622 1773400  1925839  1.03         1.03         1.03   1.6e-55
+      II→III  13881  17811 1073692  1644759  1.19         1.18         1.20  8.5e-294
+III→Approved   8901  13114  545438   979479  1.22         1.20         1.23  1.7e-176
+  I→Approved   8901  18037  545438  1702985  1.54         1.52         1.56        0.0
 ```
 
-The final row is the phase I to approval composite: supported pairs progressed **1.53 times as
-often** as unsupported ones (95% CI 1.51–1.55).
+The final row is the phase I to approval composite: supported pairs progressed **1.54 times as
+often** as unsupported ones (95% CI 1.52–1.56).
 `rr` is the *relative success* (RS) metric of [Nelson et al.
 (2015)](https://doi.org/10.1038/ng.3314) and [Minikel et al.
 (2024)](https://doi.org/10.1038/s41586-024-07316-0) — a risk ratio of phase advancement.

@@ -226,11 +226,13 @@ not make all evidence matchable: the R script leaves the OBA (measurements) and 
 by design (`--exclude-prefixes`), in the paper as now, and OBA terms make up 17–24% of GWAS
 Catalog, Genebass and Open Targets genetic evidence records.
 
-_ClinVar._ Its third mapping tier queries OLS live, so its hits depend on the date of the query,
-not on the configured EFO release; they are cached in `clinvar_ols_cache.csv`, which a re-run
-reuses. With remapping on, all three tiers accept only terms live in the configured release,
-with a live successor, or named by one live term as its equivalent, and the cached hits are
-remapped like the rest.
+_ClinVar._ Each condition is mapped from its own CLNDISDB ids, then through the OxO crosswalk.
+A third tier, off by default (`genetic_evidence.clinvar_ols_search`), searches the names of
+conditions still unmapped in OLS and takes the top hit; it queries the live service, so its hits
+depend on the date of the query, not on the configured EFO release, and are cached in
+`clinvar_ols_cache.csv`, which a re-run reuses. With remapping on, every tier accepts only terms
+live in the configured release, with a live successor, or named by one live term as its
+equivalent, and the cached hits are remapped like the rest.
 
 ### Similarity lookup
 
