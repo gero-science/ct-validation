@@ -514,6 +514,14 @@ def test_no_gene_limit_keeps_multi_gene_links(tmp_path):
     assert genes == {"GENE1", "GENE2", "GENE3"}
 
 
+def test_gene_limit_is_configurable(tmp_path):
+    genes = _genes_reaching_indication(
+        tmp_path, _opentargets_links([2, 2, 3]), opentargets_max_genes=2
+    )
+
+    assert genes == {"GENE1", "GENE2"}
+
+
 def test_single_protein_of_two_genes_is_kept(tmp_path):
     """A protein two genes encode (SMN1/SMN2) is one target, not a complex."""
     genes = _genes_reaching_indication(

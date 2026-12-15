@@ -44,6 +44,12 @@ def ge_opentargets():
 
 
 @pytest.fixture(scope="session")
+def clinvar():
+    """The scripts/parse/genetic_evidence/clinvar.py module."""
+    return _load_module_from_path("ge_clinvar", _GENETIC_EVIDENCE_DIR / "clinvar.py")
+
+
+@pytest.fixture(scope="session")
 def gwas_catalog():
     """The scripts/parse/genetic_evidence/gwas_catalog.py module."""
     return _load_module_from_path("ge_gwas_catalog", _GENETIC_EVIDENCE_DIR / "gwas_catalog.py")
