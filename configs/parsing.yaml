@@ -16,6 +16,9 @@ run:
 genetic_evidence:
     gwas_catalog: "data/sources/gwas_catalog/gwas-catalog-associations.tsv.gz"
     clinvar_vcf: "data/sources/clinvar/clinvar.vcf.gz"
+    # ClinVar conditions with no usable id can be mapped by searching their name in the live OLS
+    # service and taking the top hit
+    clinvar_ols_search: false
     # Open Targets paths follow `OT_RELEASE` in fetch.sh (default 26.09; the paper used 25.12); for
     # another release, replace `26.09` here and in the clinical trials entries below
     opentargets_association: "data/sources/opentargets/26.09/association_by_datasource_direct"
@@ -54,7 +57,9 @@ clinical_trials:
 mappings:
     # The EFO Open Targets 26.09 was built with; the paper used efo_v3.84.0.obo
     efo_ontology: "data/mappings/efo_v3.93.0.obo"
-    # false, with EFO 3.84 and Open Targets 25.12, reproduces the paper's parsed data
+    # Rewrites obsolete ids to their successor and ids a live term names as its equivalent
+    # to that term. false, with EFO 3.84 and Open Targets 25.12, reproduces the paper's
+    # parsed data
     efo_remap_obsolete: true
     mesh_to_efo: "data/mappings/mesh_to_efo.tsv"
     mondo_orphanet_hp_to_efo: "data/mappings/mondo_orphanet_hp_to_efo.tsv"
@@ -66,6 +71,10 @@ thresholds:
     # Clinical trials
     stitch_min_score: 700
     chembl_min_pchembl: 7.0
+    # Open Targets links a drug to every gene of a complex or family target; the aggregate
+    # counts a link only when its mechanism's target is a single protein or names at most
+    # this many genes (null: every link)
+    opentargets_max_genes: 1
     # Genetic evidence
     gwas_max_pvalue: 5.0e-8
     genebass_max_pvalue: 1.0e-7

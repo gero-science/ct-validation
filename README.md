@@ -26,14 +26,14 @@ ctv.validate(
 
 ```text
  phase_label  x_yes  n_yes    x_no     n_no    rr  rr_ci_lower  rr_ci_upper    p_value
-        I→II  18962  19988 1756511  1904959  1.03         1.03         1.03   1.3e-49
-      II→III  14056  18106 1065912  1629150  1.19         1.18         1.20  1.2e-277
-III→Approved   8978  13261  542920   972049  1.21         1.20         1.23  7.6e-169
-  I→Approved   8978  18337  542920  1683735  1.52         1.50         1.54        0.0
+        I→II  18629  19622 1773400  1925839  1.03         1.03         1.03   1.6e-55
+      II→III  13881  17811 1073692  1644759  1.19         1.18         1.20  8.5e-294
+III→Approved   8901  13114  545438   979479  1.22         1.20         1.23  1.7e-176
+  I→Approved   8901  18037  545438  1702985  1.54         1.52         1.56        0.0
 ```
 
-The final row is the phase I to approval composite: supported pairs progressed **1.52 times as
-often** as unsupported ones (95% CI 1.50–1.54).
+The final row is the phase I to approval composite: supported pairs progressed **1.54 times as
+often** as unsupported ones (95% CI 1.52–1.56).
 `rr` is the *relative success* (RS) metric of [Nelson et al.
 (2015)](https://doi.org/10.1038/ng.3314) and [Minikel et al.
 (2024)](https://doi.org/10.1038/s41586-024-07316-0) — a risk ratio of phase advancement.
@@ -336,7 +336,8 @@ input tables, harmonized on EFO.
 
 - ChEMBL — gene–drug links (pChEMBL ≥ 7.0); its indications are parsed but excluded from the
   aggregate, since they carry no trial status to censor on
-- Open Targets — known drug and indication data
+- Open Targets — known drug and indication data; a gene–drug link counts only when its mechanism
+  targets a single protein or one gene, not a complex or family
 - STITCH — high-confidence activation/inhibition links
 - DGIdb — drug–gene interactions
 - TrialPanorama — interventional studies
@@ -389,8 +390,8 @@ The full run takes about 10 minutes and peaks at 8.5 GB resident memory, so 16 G
 recommended.
 
 To rebuild the parsed data from the sources instead, switch the configs back to the paper's
-sources: the defaults are Open Targets 26.09 and EFO 3.93 with obsolete ids remapped, and the
-paper used Open Targets 25.12 and EFO 3.84 without remapping (see
+sources: the defaults are Open Targets 26.09 and EFO 3.93 with obsolete and equivalent ids
+remapped, and the paper used Open Targets 25.12 and EFO 3.84 without remapping (see
 [DATA_SOURCES.md](DATA_SOURCES.md#open-targets-and-efo-releases)).
 
 | Resource                      | Location                                                           |

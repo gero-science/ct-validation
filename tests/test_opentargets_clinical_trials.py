@@ -97,6 +97,7 @@ def _mechanism(**overrides) -> dict:
         "chemblIds": ["CHEMBL1"],
         "targets": ["ENSG01"],
         "actionType": "INHIBITOR",
+        "targetType": "single protein",
         "references": [{"source": "PubMed", "ids": ["1"], "urls": ["https://pubmed/1"]}],
     }
     row.update(overrides)
@@ -107,8 +108,13 @@ def _release(
     tmp_path: Path,
     reports: list[dict],
     mechanisms: list[dict] | None = None,
+    extra_targets: dict[str, str] | None = None,
 ) -> dict[str, Path]:
-    """Write a minimal 26.06 release, one parquet per dataset, keyed by argument name."""
+    """Write a minimal 26.06 release, one parquet per dataset, keyed by argument name.
+
+    `extra_targets` adds unclassified targets (Ensembl id -> symbol) to the target table.
+    """
+    extra_targets = extra_targets or {}
     datasets = {
         "clinical_report": pd.DataFrame(reports),
         "drug_mechanism_of_action": pd.DataFrame(
@@ -127,14 +133,15 @@ def _release(
         ),
         "target": pd.DataFrame(
             {
-                "id": ["ENSG01", "ENSG02"],
-                "approvedSymbol": ["GENEA", "GENEB"],
+                "id": ["ENSG01", "ENSG02", *extra_targets],
+                "approvedSymbol": ["GENEA", "GENEB", *extra_targets.values()],
                 "targetClass": [
                     [
                         {"id": 1, "label": "Enzyme", "level": "l1"},
                         {"id": 2, "label": "Kinase", "level": "l2"},
                     ],
                     [],
+                    *[[] for _ in extra_targets],
                 ],
             },
         ),
@@ -334,6 +341,62 @@ def test_mechanisms_carry_target_class_and_reference_sources(tmp_path):
     assert result["target_class"].isna().tolist() == [False, True]
 
 
+def _parse_mechanisms(release: dict[str, Path]) -> pd.DataFrame:
+    return opentargets.parse_mechanisms(
+        release["drug_mechanism_of_action_path"],
+        release["drug_molecule_path"],
+        release["target_path"],
+    ).sort_values(["gene", "n_genes"])
+
+
+def test_complex_mechanism_counts_its_genes_on_every_link(tmp_path):
+    """A complex naming two genes links the drug to both, each row saying the complex has two."""
+    mechanisms = [_mechanism(targets=["ENSG01", "ENSG02"], targetType="protein complex")]
+    release = _release(tmp_path, [_report()], mechanisms)
+
+    result = _parse_mechanisms(release)
+
+    assert result[["gene", "target_type", "n_genes"]].values.tolist() == [
+        ["GENEA", "protein complex", 2],
+        ["GENEB", "protein complex", 2],
+    ]
+
+
+def test_target_ids_missing_from_the_target_table_still_count(tmp_path):
+    """An id that resolves to no gene keeps a two-member complex at two genes."""
+    release = _release(tmp_path, [_report()], [_mechanism(targets=["ENSG01", "ENSG99"])])
+
+    assert _parse_mechanisms(release)["n_genes"].tolist() == [2]
+
+
+def test_ensembl_ids_sharing_a_symbol_count_as_one_gene(tmp_path):
+    """A gene on X and Y has two Ensembl ids and one symbol."""
+    release = _release(
+        tmp_path,
+        [_report()],
+        [_mechanism(targets=["ENSG01", "ENSG01Y"])],
+        extra_targets={"ENSG01Y": "GENEA"},
+    )
+
+    assert _parse_mechanisms(release)["n_genes"].tolist() == [1]
+
+
+def test_a_link_cited_by_two_kinds_of_mechanism_gets_a_row_per_kind(tmp_path):
+    """Single-protein and complex mechanisms reaching one gene-drug link stay apart."""
+    mechanisms = [
+        _mechanism(),
+        _mechanism(targets=["ENSG01", "ENSG02"], targetType="protein complex"),
+    ]
+    release = _release(tmp_path, [_report()], mechanisms)
+
+    result = _parse_mechanisms(release)
+
+    assert result[result["gene"] == "GENEA"][["target_type", "n_genes"]].values.tolist() == [
+        ["single protein", 1],
+        ["protein complex", 2],
+    ]
+
+
 def test_datasets_replacing_known_drug_write_the_same_outputs(tmp_path):
     """The four 26.06 datasets write the same two outputs known_drug does."""
     release = tmp_path / "release"
@@ -352,6 +415,8 @@ def test_datasets_replacing_known_drug_write_the_same_outputs(tmp_path):
         "chembl_id",
         "molecule_type",
         "action_type",
+        "target_type",
+        "n_genes",
         "target_class",
         "trade_names",
         "synonyms",

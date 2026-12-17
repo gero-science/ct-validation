@@ -37,8 +37,8 @@ def _optional(path: str | None) -> Path | None:
 def load_mesh_to_efo(mapping_path: Path, efo: EfoOntology | None = None) -> pd.DataFrame:
     """Load MeSH -> EFO cross-references, keyed by bare MeSH ID.
 
-    With `efo`, obsolete EFO ids are remapped first, so the pairs grouped from them below
-    collapse onto the successor term.
+    With `efo`, obsolete and equivalent ids are remapped first, so the pairs grouped from
+    them below collapse onto the live term.
     """
     log.info(f"Loading MeSH to EFO mappings from {mapping_path}")
     mappings = pd.read_csv(mapping_path, sep="\t")

@@ -5,13 +5,14 @@ Implements King et al. 2019 methodology:
 - High-confidence review status filtering
 - Pathogenic/Likely pathogenic variants only
 - Extracts structured ontology IDs from CLNDISDB (MONDO, Orphanet, MeSH, HP)
-- Maps to EFO via direct IDs, OxO mappings, and OLS text search fallback
+- Maps to EFO via direct IDs, OxO mappings, and optionally an OLS text search fallback
 
-The OLS tier queries the live service, so what it returns depends on the date of the query,
-not on the EFO release configured here; its hits are cached in `clinvar_ols_cache.csv`, and
-a re-run reuses the cache. With `efo_remap_obsolete`, every tier only accepts terms that are
-live in the configured release or have a live successor, and the cached hits are remapped
-like the rest.
+The OLS tier is off unless `genetic_evidence.clinvar_ols_search` is set. It queries the live
+service and takes the top hit for a condition's name, so what it returns depends on the date
+of the query, not on the EFO release configured here; its hits are cached in
+`clinvar_ols_cache.csv`, and a re-run reuses the cache. With `efo_remap_obsolete`, every tier only accepts terms that are
+live in the configured release, have a live successor, or are named by one live term as its
+equivalent, and the cached hits are remapped like the rest.
 """
 
 import argparse
@@ -120,7 +121,7 @@ def load_mapping_file(
 
 
 def _extract_clndisdb_ids(clndisdb: str) -> dict[str, list[str]]:
-    """Extract ontology IDs from CLNDISDB field."""
+    """Extract ontology IDs from one condition's CLNDISDB segment."""
     prefixes = {
         "MONDO:": "mondo_ids",
         "Orphanet:": "orphanet_ids",
@@ -138,10 +139,11 @@ def _extract_clndisdb_ids(clndisdb: str) -> dict[str, list[str]]:
 
 
 def parse_vcf(vcf_path: Path) -> pd.DataFrame:
-    """Parse ClinVar VCF with high-confidence filtering."""
+    """Parse ClinVar VCF with high-confidence filtering: one row per variant and condition."""
     log.info("Parsing ClinVar VCF...")
     vcf = VCF(str(vcf_path))
     records = []
+    n_variants = n_unaligned = 0
 
     for var in tqdm(vcf, desc="Parsing VCF"):
         info = var.INFO
@@ -173,31 +175,43 @@ def parse_vcf(vcf_path: Path) -> pd.DataFrame:
         if not genes:
             continue
 
-        # Extract CLNDISDB ontology IDs
+        # CLNDISDB holds one "|" segment of ids per CLNDN condition, in the same order
+        n_variants += 1
+        conditions = str(clndn).split("|")
         clndisdb = info.get("CLNDISDB")
-        ont_ids = _extract_clndisdb_ids(str(clndisdb)) if clndisdb else {}
+        segments = str(clndisdb).split("|") if clndisdb else [""] * len(conditions)
+        if len(segments) != len(conditions):
+            n_unaligned += 1
+            segments = [""] * len(conditions)
 
-        records.append(
-            {
-                "conditions": str(clndn),
-                "gene_symbol": ";".join(genes),
-                "gene_id": ";".join(gene_ids),
-                **{col: "|".join(ids) if ids else None for col, ids in ont_ids.items()},
-            },
+        for condition, segment in zip(conditions, segments):
+            ont_ids = _extract_clndisdb_ids(segment)
+            records.append(
+                {
+                    "variant": var.ID,
+                    "condition": condition,
+                    "gene_symbol": ";".join(genes),
+                    "gene_id": ";".join(gene_ids),
+                    **{col: "|".join(ids) if ids else None for col, ids in ont_ids.items()},
+                },
+            )
+
+    if n_unaligned:
+        log.warning(
+            f"{n_unaligned:,} variants have CLNDISDB and CLNDN of different lengths: "
+            "their conditions get no CLNDISDB ids",
         )
-
-    log.info(f"Parsed {len(records):,} high-confidence pathogenic variants")
+    log.info(f"Parsed {n_variants:,} high-confidence pathogenic variants")
     return pd.DataFrame(records)
 
 
 def explode_gene_conditions(df: pd.DataFrame) -> pd.DataFrame:
     """Explode to gene-condition pairs."""
     df["gene"] = df["gene_symbol"].str.split(";")
-    df = df.explode("gene")
+    df["gene_id"] = df["gene_id"].str.split(";")
+    df = df.explode(["gene", "gene_id"])
     df["gene"] = df["gene"].str.strip()
 
-    df["condition"] = df["conditions"].str.split("|")
-    df = df.explode("condition")
     df["condition"] = df["condition"].str.strip()
     df = df[df["condition"] != ""]
 
@@ -410,8 +424,10 @@ def parse_clinvar(
     if efo is None:
         efo_ids, efo_labels = load_efo_ontology(efo_path)
     else:
-        # Obsolete ids with a live successor still count as hits; they are rewritten below
-        efo_ids, efo_labels = efo.live | efo.replacements.keys(), efo.labels
+        # Obsolete ids with a live successor and equivalent ids still count as hits; they are
+        # rewritten below
+        efo_ids = efo.live | efo.replacements.keys() | efo.aliases.keys()
+        efo_labels = efo.labels
     mesh_mapping = load_mapping_file(mesh_mapping_path, efo_ids, strip_prefix="MeSH:")
     oxo_mapping = load_mapping_file(oxo_mapping_path, efo_ids)
 
@@ -451,24 +467,23 @@ def parse_clinvar(
         final_mapping = final_mapping[~final_mapping["condition"].isin(excessive)]
 
     # Create gene-disease pairs
-    gene_cond = df.groupby(["gene", "condition"], as_index=False).agg(
-        gene_id=("gene_id", "first"),
-        variant_count=("gene_id", "size"),
+    gene_cond = (
+        df[["gene", "gene_id", "condition", "variant"]]
+        .drop_duplicates()
+        .sort_values(["gene", "condition"], kind="stable")
     )
 
+    # A variant counts once per pair, however many of its conditions map to the term
     result = (
         gene_cond.merge(final_mapping, on="condition", how="inner")
         .groupby(["gene", "efo_id"], as_index=False)
         .agg(
-            {
-                "gene_id": "first",
-                "variant_count": "sum",
-                "efo_label": "first",
-                "ontology": "first",
-                "source": "first",
-            },
+            gene_id=("gene_id", "first"),
+            n_variants=("variant", "nunique"),
+            trait=("efo_label", "first"),
+            ontology=("ontology", "first"),
+            source=("source", "first"),
         )
-        .rename(columns={"variant_count": "n_variants", "efo_label": "trait"})
     )
 
     log.info(f"Result: {len(result):,} gene-disease pairs, {result['gene'].nunique():,} genes")
@@ -520,7 +535,7 @@ def main():
         ols_cache_path=args.ols_cache or output_dir / "genetic_evidence" / "clinvar_ols_cache.csv",
         max_efo_per_condition=args.max_efo_per_condition
         or thresholds.get("clinvar_max_efo_per_condition", 10),
-        skip_ols=args.skip_ols,
+        skip_ols=args.skip_ols or not ge_inputs.get("clinvar_ols_search", False),
         efo=load_efo(efo_path) if mappings.get("efo_remap_obsolete") else None,
     )
 

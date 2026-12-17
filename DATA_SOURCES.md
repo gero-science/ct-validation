@@ -6,7 +6,7 @@ data release ships.
 ## Data release
 
 The release archive (`ct-validation-data.tar.gz`, attached to the
-[v0.6.0 release](https://github.com/gero-science/ct-validation/releases/tag/v0.6.0)) carries
+[v0.7.0 release](https://github.com/gero-science/ct-validation/releases/tag/v0.7.0)) carries
 everything `notebooks/benchmark.py` reads, so the benchmark runs without re-fetching anything:
 
 | Path                              | Contents                                                                                                                      |
@@ -119,6 +119,18 @@ interventional registry trials (84,102 and 84,273) and drops reports that establ
 phase (`IND`, `PRECLINICAL`, `UNKNOWN`) or whose trial was withdrawn, so it outputs 74,071 and
 74,325 pairs.
 
+_Complex and family targets._ A mechanism in `drug_mechanism_of_action` names its target as a
+single protein, a complex, a family, a nucleic acid and so on, and Open Targets links the drug to
+every gene the target names: metformin to the 50 genes of mitochondrial complex I. `opentargets.py`
+keeps every link with the mechanism's `target_type` and `n_genes`, the number of genes it names.
+`aggregate.py` counts a link only when its mechanism's target is a single protein or names at most
+`thresholds.opentargets_max_genes` genes (default 1; null counts every link), and a link several
+mechanisms cite when any of them does. The single protein keeps a protein two genes encode
+(SMN1 and SMN2); the gene count keeps the antisense and siRNA drugs whose nucleic-acid target is
+one gene. At 26.09 it keeps 5,137 of 14,600 gene–drug pairs, and the Open Targets trial table
+goes from 94,813 to 29,545 gene–indication pairs; the combined table loses 0.1% of its pairs, as
+other sources link most of the same genes and drugs.
+
 26.03 is not supported, and `fetch.sh` refuses it at step 5: Open Targets then dropped
 `UNVALIDATED_INDICATION` reports from `clinical_indication`, a rule it reversed at 26.06, and its
 `drug_molecule` stores synonyms and trade names as plain strings. Its association tables are
@@ -199,21 +211,28 @@ one supports nothing.
 
 With `mappings.efo_remap_obsolete` in `configs/parsing.yaml`, **every
 parser rewrites obsolete ids to their live successor** in `mappings.efo_ontology`, following
-`replaced_by`, before the source groups by disease; two old ids replaced by one term
-therefore collapse into one pair with the right `max_phase` and `is_ongoing`. It is on
-by default; the paper's parsed data were built with it off.
+`replaced_by`, and **ids that are not terms of that release to the one live term that names
+them as its equivalent** (an `xref` whose only MONDO annotation is `MONDO:equivalentTo`), before the source
+groups by disease; two ids rewritten to one term therefore collapse into one pair with the
+right `max_phase` and `is_ongoing`. It is on by default; the paper's parsed data were built
+with it off.
 
 Against EFO 3.93, the release Open Targets 26.09 was built with, this leaves no obsolete ids in
-any source. What it cannot fix is terms EFO does not import: about 8–9% of TrialPanorama and
-Minikel CT records, nearly all Orphanet ids from the MeSH crosswalk. Neither does it make all
-evidence matchable: the R script leaves the OBA (measurements) and PR (proteins) branches out of the lookup
-by design (`--exclude-prefixes`), in the paper as now, and OBA terms make up 14–24% of GWAS
+any source. Terms EFO does not import, nearly all Orphanet ids from the MeSH crosswalk, mostly
+have such an equivalent: with it, ids absent from the lookup make up 0.2% of TrialPanorama
+records and 0.6% of Minikel CT records, against 9.5% and 10.7% with the obsolete rewrite alone,
+as in v0.6.0. It does
+not make all evidence matchable: the R script leaves the OBA (measurements) and PR (proteins) branches out of the lookup
+by design (`--exclude-prefixes`), in the paper as now, and OBA terms make up 17–24% of GWAS
 Catalog, Genebass and Open Targets genetic evidence records.
 
-_ClinVar._ Its third mapping tier queries OLS live, so its hits depend on the date of the query,
-not on the configured EFO release; they are cached in `clinvar_ols_cache.csv`, which a re-run
-reuses. With remapping on, all three tiers accept only terms live in the configured release or
-with a live successor, and the cached hits are remapped like the rest.
+_ClinVar._ Each condition is mapped from its own CLNDISDB ids, then through the OxO crosswalk.
+A third tier, off by default (`genetic_evidence.clinvar_ols_search`), searches the names of
+conditions still unmapped in OLS and takes the top hit; it queries the live service, so its hits
+depend on the date of the query, not on the configured EFO release, and are cached in
+`clinvar_ols_cache.csv`, which a re-run reuses. With remapping on, every tier accepts only terms
+live in the configured release, with a live successor, or named by one live term as its
+equivalent, and the cached hits are remapped like the rest.
 
 ### Similarity lookup
 

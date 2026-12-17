@@ -462,3 +462,110 @@ def test_drug_indication_mapping_is_unique_per_drug_efo_pair(phase_logic_result)
     drug_indication = phase_logic_result["drug_indication_mapping"]
 
     assert not drug_indication.duplicated(subset=["our_drug_id", "efo_id"]).any()
+
+
+# --- Open Targets mechanism breadth ---
+
+
+def _genes_reaching_indication(tmp_path, gene_drug, **kwargs) -> set[str]:
+    """Genes in gene_indication_max_phase when drugs CHEMBL1 (GENE1, GENE2) and CHEMBL2
+    (GENE3) share one indication, with Open Targets links given by `gene_drug`."""
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    gene_drug.to_parquet(source_dir / "opentargets_gene_drug.parquet", index=False)
+    pd.DataFrame(
+        {
+            "drug_name": ["Drug1", "Drug2"],
+            "chembl_id": ["CHEMBL1", "CHEMBL2"],
+            "efo_id": ["EFO:X", "EFO:X"],
+            "phase": [3, 3],
+        }
+    ).to_parquet(source_dir / "opentargets_drug_indication.parquet", index=False)
+
+    aggregate.aggregate_clinical_trials(source_dir, tmp_path / "out", **kwargs)
+    result = pd.read_parquet(tmp_path / "out" / "gene_indication_max_phase.parquet")
+    return set(result["gene"])
+
+
+def _opentargets_links(n_genes, target_type="protein complex") -> pd.DataFrame:
+    """GENE1 and GENE2 reach Drug1 and GENE3 reaches Drug2, with the given mechanism sizes."""
+    return pd.DataFrame(
+        {
+            "gene": ["GENE1", "GENE2", "GENE3"][: len(n_genes)],
+            "drug_name": ["Drug1", "Drug1", "Drug2"][: len(n_genes)],
+            "chembl_id": ["CHEMBL1", "CHEMBL1", "CHEMBL2"][: len(n_genes)],
+            "target_type": target_type,
+            "n_genes": n_genes,
+        }
+    )
+
+
+def test_opentargets_links_of_multi_gene_mechanisms_are_left_out_by_default(tmp_path):
+    genes = _genes_reaching_indication(tmp_path, _opentargets_links([2, 2, 1]))
+
+    assert genes == {"GENE3"}
+
+
+def test_no_gene_limit_keeps_multi_gene_links(tmp_path):
+    genes = _genes_reaching_indication(
+        tmp_path, _opentargets_links([2, 2, 1]), opentargets_max_genes=None
+    )
+
+    assert genes == {"GENE1", "GENE2", "GENE3"}
+
+
+def test_gene_limit_is_configurable(tmp_path):
+    genes = _genes_reaching_indication(
+        tmp_path, _opentargets_links([2, 2, 3]), opentargets_max_genes=2
+    )
+
+    assert genes == {"GENE1", "GENE2"}
+
+
+def test_single_protein_of_two_genes_is_kept(tmp_path):
+    """A protein two genes encode (SMN1/SMN2) is one target, not a complex."""
+    genes = _genes_reaching_indication(
+        tmp_path, _opentargets_links([2, 2, 1], target_type="single protein")
+    )
+
+    assert genes == {"GENE1", "GENE2", "GENE3"}
+
+
+def test_link_counts_when_any_mechanism_row_passes(tmp_path):
+    gene_drug = pd.DataFrame(
+        {
+            "gene": ["GENE1", "GENE1"],
+            "drug_name": ["Drug1", "Drug1"],
+            "chembl_id": ["CHEMBL1", "CHEMBL1"],
+            "target_type": ["protein complex", "protein family"],
+            "n_genes": [1, 50],
+        }
+    )
+
+    assert _genes_reaching_indication(tmp_path, gene_drug) == {"GENE1"}
+
+
+def test_links_are_all_kept_without_mechanism_columns(tmp_path, caplog):
+    """known_drug releases carry no mechanism target; the missing columns are logged."""
+    gene_drug = _opentargets_links([2, 2, 1]).drop(columns=["target_type", "n_genes"])
+
+    genes = _genes_reaching_indication(tmp_path, gene_drug)
+
+    assert genes == {"GENE1", "GENE2", "GENE3"}
+    assert "n_genes" in caplog.text
+
+
+def test_other_sources_gene_drug_rows_are_not_filtered(tmp_path):
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    pd.DataFrame({"gene": ["GENE1"], "drug_name": ["Drug1"]}).to_parquet(
+        source_dir / "dgidb_gene_drug.parquet", index=False
+    )
+    pd.DataFrame({"drug_name": ["Drug1"], "efo_id": ["EFO:X"], "phase": [3]}).to_parquet(
+        source_dir / "dgidb_drug_indication.parquet", index=False
+    )
+
+    aggregate.aggregate_clinical_trials(source_dir, tmp_path / "out")
+
+    result = pd.read_parquet(tmp_path / "out" / "gene_indication_max_phase.parquet")
+    assert result["gene"].tolist() == ["GENE1"]
